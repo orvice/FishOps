@@ -317,7 +317,7 @@ pending -> approved | rejected | expired | cancelled
 - **T2 解耦**：`WakeupSink` 永不返回错误（含取消的 context 与 nil waker），只发信号不执行动作；`Wake` 合并；游标争用不丢事件。
 - **脱敏**：通知与决策摘要断言不含端点、`credential_ref`、`Bearer`、`api_key`、URL query。
 
-真实 MongoDB 集成测试（`NEOLINE_TEST_MONGO_URI`，一次性临时库）：
+真实 MongoDB 集成测试（`FISHOPS_TEST_MONGO_URI`，一次性临时库）：
 
 - 全部新增集合索引幂等创建，三处唯一约束真实存在。
 - `ClaimEpisode` 8 goroutine 竞争同一 `(server_id, episode_id)`，严格 1 个赢家。
@@ -333,7 +333,7 @@ pending -> approved | rejected | expired | cancelled
 同一矩阵有两份实现，逐项一一对应，便于评审并排阅读：
 
 - **离线半**：`internal/iprotation/policy/automation/acceptance_test.go`，`go test ./...` 默认必跑，零数据库。
-- **真实 MongoDB 半**：`internal/store/acceptance_s*_test.go`（`acceptance_s01_s10_s11_test.go`、`acceptance_s02_s09_test.go`，harness 与断言辅助在 `acceptance_harness_test.go` / `acceptance_support_test.go`），`NEOLINE_TEST_MONGO_URI` 下执行，**0 skip**。
+- **真实 MongoDB 半**：`internal/store/acceptance_s*_test.go`（`acceptance_s01_s10_s11_test.go`、`acceptance_s02_s09_test.go`，harness 与断言辅助在 `acceptance_harness_test.go` / `acceptance_support_test.go`），`FISHOPS_TEST_MONGO_URI` 下执行，**0 skip**。
 
 ### 8.2 可复现测试命令
 
@@ -344,7 +344,7 @@ pending -> approved | rejected | expired | cancelled
 go test ./...
 
 # 2) 真实 MongoDB 全量：包含 51 项端到端验收矩阵与全部集成用例
-export NEOLINE_TEST_MONGO_URI="mongodb://127.0.0.1:27018"
+export FISHOPS_TEST_MONGO_URI="mongodb://127.0.0.1:27018"
 export TEST_MONGO_URI="mongodb://127.0.0.1:27018"
 go test ./...
 
@@ -369,7 +369,7 @@ buf breaking --against '.git#branch=main'
 (cd front && pnpm install --frozen-lockfile && pnpm build)
 ```
 
-**关于 skip**：无 Redis 时，`internal/sshjob` 的 3 个 Redis 契约测试（`TestRedisStoreContract`、`TestManagerOverRedis`、`TestRedisStoreRetentionAndIndexCleanup`）按仓库既有约定 skip；它们属于异步 SSH 任务，与自动化无关。设置了 `NEOLINE_TEST_MONGO_URI` 后，策略与验收矩阵的 skip 计数为 **0**。
+**关于 skip**：无 Redis 时，`internal/sshjob` 的 3 个 Redis 契约测试（`TestRedisStoreContract`、`TestManagerOverRedis`、`TestRedisStoreRetentionAndIndexCleanup`）按仓库既有约定 skip；它们属于异步 SSH 任务，与自动化无关。设置了 `FISHOPS_TEST_MONGO_URI` 后，策略与验收矩阵的 skip 计数为 **0**。
 
 真实 MongoDB 半驱动**完整生产链路**，只有三处刻意替身（假 Provider 端点、DNS/HTTPS 观察者、通知发送器）：
 

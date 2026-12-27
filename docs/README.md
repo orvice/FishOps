@@ -33,7 +33,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 
 当前项目已经初始化了 Butterfly 服务，提供 MongoDB API，并运行后台探测调度器：
 
-- 服务名称：`FishOps`
+- 服务名称：`FishOps`（Butterfly `Service` 仍为 `neo-line`，它是 Consul 配置键和遥测 `service_name`）
 - HTTP 框架：Gin，由 Butterfly `app` 管理
 - 测试端点：`GET /ping`
 - Connect gRPC-Web API：统一挂载在 `/api/grpc`

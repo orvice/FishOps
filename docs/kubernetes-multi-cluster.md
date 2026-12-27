@@ -719,7 +719,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: neoline-k8s-viewer
-    namespace: FishOps
+    namespace: fishops
 ```
 
 ### 写入角色（只读 + 指定工作负载与 Ingress）
@@ -769,7 +769,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: neoline-k8s-operator
-    namespace: FishOps
+    namespace: fishops
 ```
 
 ### 收窄到指定命名空间
@@ -814,7 +814,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: neoline-k8s-operator
-    namespace: FishOps
+    namespace: fishops
 ```
 
 ### 绝不要授予的权限
@@ -830,14 +830,14 @@ subjects:
 
 ```bash
 # 1. 创建 ServiceAccount（token 由集群签发，无需手工保存私钥）。
-kubectl -n FishOps create serviceaccount neoline-k8s-viewer
+kubectl -n fishops create serviceaccount neoline-k8s-viewer
 
 # 2. 绑定上面的 ClusterRole。
 kubectl apply -f neoline-k8s-viewer-rbac.yaml
 
 # 3. 为它生成一个 kubeconfig 文档并打印到标准输出。
 #    使用 TokenRequest 签发短期 token（1.24+ 默认不再自动创建长期 Secret）。
-TOKEN=$(kubectl -n FishOps create token neoline-k8s-viewer --duration=8760h)
+TOKEN=$(kubectl -n fishops create token neoline-k8s-viewer --duration=8760h)
 APISERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 CA=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
 

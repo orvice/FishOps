@@ -205,7 +205,7 @@ Down > Critical > Warning > Unknown > Healthy
 - HTTP POST Provider（`internal/iprotation/httppost`）：两台 Server 共用实现、各自独立绑定；只按已存配置构造，调用方不能传入 URL
   - 默认策略：仅 `https`、TLS 1.2+ 且始终校验证书；拒绝回环、内网、链路本地、CGNAT 等目的地址（在拨号时按解析后的 IP 检查）；不跟随重定向；不使用代理
   - 超时默认 15 秒（1–60 秒）、响应最多读取 64 KiB；每次 `Submit` 只发送 **一次** POST，不重试，连接建立后的任何失败一律视为 `outcome_unknown`
-  - 凭据 **只** 能以 `credential_ref`（环境变量 `NEOLINE_IP_ROTATION_CREDENTIAL_<REF>`）引用；内联凭据被拒绝，含 userinfo / query / fragment / token 形 path 的端点被拒绝；启动时清理遗留的内联凭据与带授权的端点；端点与凭据在日志、错误、JSON、`fmt` 输出中一律显示为 `[redacted]`
+  - 凭据 **只** 能以 `credential_ref`（环境变量 `FISHOPS_IP_ROTATION_CREDENTIAL_<REF>`）引用；内联凭据被拒绝，含 userinfo / query / fragment / token 形 path 的端点被拒绝；启动时清理遗留的内联凭据与带授权的端点；端点与凭据在日志、错误、JSON、`fmt` 输出中一律显示为 `[redacted]`
 - 管理界面：Server 详情页新增「IP Rotation」页签，展示配置状态、当前 IP、进度、逐项验证与历史；提交前展示目标端点、旧 IP 与验证要求；覆盖无权限、未配置、重复提交、确认失效、结果未知与服务未恢复
 - MCP 工具：`get_ip_rotation`、`list_ip_rotation_operations`、`preflight_ip_rotation`、`submit_ip_rotation`、`get_ip_rotation_operation`、`resolve_ip_rotation_operation`。与 Admin API 共用同一授权与验证逻辑；`preflight_ip_rotation` / `submit_ip_rotation` 必须给出确认换 IP 的 **人类管理员**（`confirmed_by`），MCP token 不能自行授权
 
@@ -261,7 +261,7 @@ Down > Critical > Warning > Unknown > Healthy
 
 已落地：
 
-- 受保护凭据引用（D2）：绑定只保存命名 `credential_ref`，运行时从 `NEOLINE_CLOUDSIGMA_<REF>_EMAIL` / `_PASSWORD` 解析；未注册、空引用、明文凭据与任意 URL 一律拒绝；凭据不进入 JSON、日志或错误
+- 受保护凭据引用（D2）：绑定只保存命名 `credential_ref`，运行时从 `FISHOPS_CLOUDSIGMA_<REF>_EMAIL` / `_PASSWORD` 解析；未注册、空引用、明文凭据与任意 URL 一律拒绝；凭据不进入 JSON、日志或错误
 - 区域与端点白名单（D3）：仅 Clark（`crk` → `https://crk.cloudsigma.com/api/2.0/`）。基础只读 `servers/{uuid}/`、`ips/detail/`、按需 `ips/{ip}/`；`drives/{uuid}/` 与 `subscriptions/{id}/` 仅在资源归属目标实例时按需只读，无法确认标 `unknown` 且不扩大权限
 - 双层防写护栏：构造层只生成白名单 `GET`，传输层 `RoundTripper` 独立复核；拒绝重定向、请求体、非白名单查询参数与外站主机
 - PH1 预检结论（D4）：**唯一** 允许 `change_allowed = true` 的是「身份与归属完整核实 + 确认无临时盘依赖 + `ip_v4_conf.conf == dhcp` + 无订阅冲突」的候选。`static`（含经 DHCP 下发）、`manual`、`unbound`、身份不符、存在或无法排除临时盘、`unauthorized`、不完整或未知一律 `false`，并输出 **「候选不是执行授权，也不保证获得新 IP」**

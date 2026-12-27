@@ -2,7 +2,25 @@
 
 仓库与产品已从 `neo-line` 更名为 **FishOps**（GitHub `orvice/neo-line` → `orvice/FishOps`）。本文说明升级、回滚，以及仓库外部署需要调整的清单。
 
-**核心结论：本次更名不需要任何数据迁移。** 数据库、Redis、RPC 路径、Prometheus 指标名等外部契约全部保持不变，因此新旧版本可以在滚动升级期间并存，也可以直接回滚。
+**核心结论：本次更名不需要任何数据迁移。** 数据库、Redis、RPC 路径、Prometheus 指标名等外部契约全部保持不变，因此新旧版本可以在滚动升级期间并存，也可以通过固定的旧镜像 tag 回滚。
+
+部署侧有几处**不兼容变更**，升级前请先看下一节。
+
+## 不兼容变更
+
+以下改动不提供兼容处理，升级时需要自行调整：
+
+| 变更 | 旧 | 新 | 受影响的部署 | 处理 |
+| --- | --- | --- | --- | --- |
+| 前端镜像默认 `BACKEND_URL` | `http://neo-line:8080` | `http://fishops:8080` | 未显式设置 `BACKEND_URL`，且后端服务名仍是 `neo-line` | 把后端服务名改为 `fishops`，或显式设置 `BACKEND_URL`；否则前端找不到后端 |
+| 容器内可执行文件 | `/app/neo-line` | `/app/fishops` | 覆盖了 `command` / `entrypoint` 的部署 | 改用新路径，或去掉覆盖 |
+| MCP server 名称 | `neo-line` | `FishOps` | 按 server 名称匹配的 MCP 客户端 | 更新匹配名称；工具名与 `/api/mcp` 路径不变 |
+| 通知正文前缀 | `[neo-line]`、`[neo-line 证书]` | `[FishOps]`、`[FishOps 证书]` | 按正文前缀过滤或路由通知的接收端 | 更新匹配规则；Webhook JSON 字段不变 |
+| Go module | `github.com/orvice/neo-line` | `github.com/orvice/FishOps` | 导入本仓库代码的下游项目 | 更新 import 路径 |
+
+旧镜像名 `neo-line` / `neo-line-front` 发布的是**同一份新镜像**，继续使用旧名同样受以上变更影响。
+
+站点名称只改了默认值：已在设置中保存过的名称（包括 `neo-line`）不会自动改变，需要时在控制台设置页修改。
 
 ## 命名边界
 
@@ -53,7 +71,7 @@
 ## 升级步骤
 
 1. **镜像引用**：把 `ghcr.io/orvice/neo-line` / `-front` 换成 `ghcr.io/orvice/fishops` / `-front`。
-   过渡期内旧名仍会随 `main` 一起发布（内容与新名一致），因此也可以先不切换、只升级 tag。
+   过渡期内旧名仍会随 `main` 一起发布，内容与新名一致，可以暂不切换；但默认 `BACKEND_URL` 和可执行文件路径同样已改变，仍需完成下一步。
 2. **Compose 服务名**：若 compose 里服务名是 `neo-line`，前端镜像默认的 `BACKEND_URL=http://fishops:8080` 会解析不到。两种处理任选其一：
    - 把服务名改成 `fishops`；或
    - 保留旧服务名，显式设置 `BACKEND_URL=http://neo-line:8080`。
@@ -68,7 +86,9 @@
 
 ## 回滚
 
-1. 镜像引用改回 `ghcr.io/orvice/neo-line`（或旧 tag）。
+1. 把镜像固定到更名前的最后一个版本：`ghcr.io/orvice/neo-line:sha-1027d10` 与 `ghcr.io/orvice/neo-line-front:sha-1027d10`。
+   不要使用 `neo-line:latest` 或 `neo-line:main`：更名合入后它们指向的是新版本。
+   若升级时改过后端服务名、`BACKEND_URL` 或 `command`，一并改回。
 2. 重启。
 
 **不需要回滚数据库或 Redis**：本次改动没有写入任何新结构的持久化数据，旧版本直接读取当前数据库即可。

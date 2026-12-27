@@ -174,7 +174,7 @@ Provider 的 Go 契约在 `internal/iprotation/provider.go`：`Submit` 与 `Quer
 
 ### 凭据保护
 
-- `credential_ref` 是 **唯一** 的授权来源：Secret 保存在部署环境，不进 MongoDB。`EnvCredentialResolver` 把引用名映射到环境变量，例如 `tw1-token` → `NEOLINE_IP_ROTATION_CREDENTIAL_TW1_TOKEN`；未设置或为空返回 `ErrCredentialUnavailable`，错误中不含引用名或变量名。
+- `credential_ref` 是 **唯一** 的授权来源：Secret 保存在部署环境，不进 MongoDB。`EnvCredentialResolver` 把引用名映射到环境变量，例如 `tw1-token` → `FISHOPS_IP_ROTATION_CREDENTIAL_TW1_TOKEN`；未设置或为空返回 `ErrCredentialUnavailable`，错误中不含引用名或变量名。
 - 不存在内联凭据：`Factory` 不读取文档中的任何秘密；未设置 `credential_ref` 时请求不带 `Authorization` 头；引用无法解析时返回 `ErrCredentialUnavailable` 且不发送请求，不会回退到别的 Server 的凭据。
 - 存储端点必须合规：`Factory` 对已存端点再次执行 `ValidateStoredEndpoint`，含 userinfo / query / fragment / token 形 path 的遗留端点返回 `ErrEndpointCarriesSecret`，不会被使用。
 - 端点 URL 与凭据在内存中使用 `Secret` 类型：`fmt`（`%v %+v %#v %s`）、`log/slog`、JSON、文本序列化一律输出 `[redacted]`；`Binding` 与 `Provider` 只输出 `server_id` 与端点 host（含 `%+v` / `%#v`）。凭据通过 `Authorization: Bearer <凭据>` 发送，含空白或控制字符的凭据在构造时被拒绝。
@@ -235,12 +235,12 @@ buf generate            # 重新生成后工作区应无差异
 buf breaking --against '.git#branch=main'
 go test ./...
 # 可选：对真实 MongoDB 验证索引与并发约束（默认跳过）
-NEOLINE_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run IPRotation -race
+FISHOPS_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run IPRotation -race
 ```
 
 集成测试使用一次性数据库（测试结束后删除），覆盖：唯一索引与 partial index 行为、幂等重放与冲突、并发提交只产生一个操作、状态迁移与当前 IP 联动、跨 Server 隔离、操作文档中不含 Secret 字段。
 
-凭据保护的端到端集成测试（`internal/store/ip_rotation_e2e_integration_test.go`）同样使用一次性数据库和本地 httptest 模拟服务、虚构数据，覆盖：拒绝内联秘密与带授权能力的完整 URL（错误不回显、库中无残留）；`credential_ref` 持久化、执行时解析并随请求发送；Mongo 文档、普通查询、导出 JSON、fmt/slog 日志、审计与操作记录均不含秘密；TW1/VN1 跨节点隔离；引用缺失或悬空时 fail-closed 且不发请求；遗留敏感数据清理。运行时必须设置 `NEOLINE_TEST_MONGO_URI`，否则这些测试会被跳过而不算验证通过。
+凭据保护的端到端集成测试（`internal/store/ip_rotation_e2e_integration_test.go`）同样使用一次性数据库和本地 httptest 模拟服务、虚构数据，覆盖：拒绝内联秘密与带授权能力的完整 URL（错误不回显、库中无残留）；`credential_ref` 持久化、执行时解析并随请求发送；Mongo 文档、普通查询、导出 JSON、fmt/slog 日志、审计与操作记录均不含秘密；TW1/VN1 跨节点隔离；引用缺失或悬空时 fail-closed 且不发请求；遗留敏感数据清理。运行时必须设置 `FISHOPS_TEST_MONGO_URI`，否则这些测试会被跳过而不算验证通过。
 
 ## 异步执行与恢复（T3）
 
@@ -350,7 +350,7 @@ Provider 返回后：
 | `allow_insecure_http` | `false` | 仅本地模拟：允许 `http://` 端点 |
 | `allow_private_destinations` | `false` | 仅本地模拟：允许回环/内网端点 |
 
-凭据来自环境变量：`credential_ref: tw1-token` → `NEOLINE_IP_ROTATION_CREDENTIAL_TW1_TOKEN`。未设置时预检报告 `credential_unavailable`，执行时以 `failed` + `credential_unavailable` 结束且不发请求。
+凭据来自环境变量：`credential_ref: tw1-token` → `FISHOPS_IP_ROTATION_CREDENTIAL_TW1_TOKEN`。未设置时预检报告 `credential_unavailable`，执行时以 `failed` + `credential_unavailable` 结束且不发请求。
 
 ### 上线检查
 
@@ -377,8 +377,8 @@ Provider 返回后：
 go test ./internal/iprotation/... -race
 
 # 集成测试（需要一次性 MongoDB；未设置时跳过）
-NEOLINE_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run IPRotation -race -count=1
-NEOLINE_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run TestRotation -race -count=1
+FISHOPS_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run IPRotation -race -count=1
+FISHOPS_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test ./internal/store -run TestRotation -race -count=1
 
 # 全量
 go test ./... -race
@@ -400,4 +400,4 @@ cd front && pnpm install --frozen-lockfile && pnpm build
 - 回归用例（针对评审发现的边界）：`dispatching` 期间拒绝人工核查（防止槽位在 POST 仍在进行时被释放）、从未发送的操作不能判为 `changed`、失败的 `provider_accepted` 不会被提升为通过、缺失验证截止时间仍会终止、提交时的确认人必须与预检确认人一致。
 - `internal/connectapi`：整个 `IPRotationService` 对 viewer 返回 `permission_denied`、匿名返回 `unauthenticated`；未接执行器时 `failed_precondition`；配置读取消息不含只写 URL；配置写入忽略只读字段。
 
-**限制**：集成测试需要外部 MongoDB，CI 的 `go test ./...` 未设置 `NEOLINE_TEST_MONGO_URI` 时会跳过，因此交付验收时须显式运行上面的集成命令并确认输出为 `ok`（不是 `SKIP`）。所有测试只使用本地模拟供应商与文档保留网段，不访问真实供应商或生产节点。
+**限制**：集成测试需要外部 MongoDB，CI 的 `go test ./...` 未设置 `FISHOPS_TEST_MONGO_URI` 时会跳过，因此交付验收时须显式运行上面的集成命令并确认输出为 `ok`（不是 `SKIP`）。所有测试只使用本地模拟供应商与文档保留网段，不访问真实供应商或生产节点。

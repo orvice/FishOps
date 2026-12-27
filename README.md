@@ -128,7 +128,7 @@ S3 归档字段说明见 [功能说明](./docs/features.md)，SSH 字段说明�
 | `ADMIN_PASSWORD` | 管理员密码；设置后启动时会创建或轮换管理员密码 |
 | `MCP_AUTH_TOKEN` | `/api/mcp` 静态鉴权 token；为空且 MongoDB 中没有持久化 MCP token 时，MCP 端点开放访问 |
 | `FISHOPS_CLOUDSIGMA_<REF>_EMAIL` / `_PASSWORD` | CloudSigma 只读预检的命名凭据（`<REF>` 为引用大写、`-` 换 `_`）；仍接受旧的 `NEOLINE_CLOUDSIGMA_` 前缀 |
-| `FISHOPS_IP_ROTATION_CREDENTIAL_<REF>_TOKEN` | 公网 IP 轮换供应商凭据；仍接受旧的 `NEOLINE_IP_ROTATION_CREDENTIAL_` 前缀 |
+| `FISHOPS_IP_ROTATION_CREDENTIAL_<REF>` | 公网 IP 轮换供应商凭据（`<REF>` 为引用大写、非字母数字换 `_`，例如 `tw1-token` → `TW1_TOKEN`）；仍接受旧的 `NEOLINE_IP_ROTATION_CREDENTIAL_` 前缀 |
 | `FISHOPS_TEST_MONGO_URI` | 集成测试使用的 MongoDB URI；仍接受旧的 `NEOLINE_TEST_MONGO_URI`，未设置时相关测试跳过 |
 
 凭据类变量优先读取 `FISHOPS_` 前缀；旧的 `NEOLINE_` 前缀仅在新变量缺失时作为回退，因此两套写法同时存在时不会静默取错值。
@@ -175,7 +175,7 @@ docker build -t fishops-front ./front
 
 ## 从 neo-line 升级
 
-仓库改名本身不需要数据库迁移。以下清单区分「必须调整」与「无需调整」。
+仓库改名本身不需要数据库迁移，但部署侧有不兼容变更（默认 `BACKEND_URL`、容器内可执行文件路径等），见 [不兼容变更](./docs/rename-to-fishops.md#不兼容变更)。以下清单区分「必须调整」与「无需调整」。
 
 ### 无需调整（外部契约保持不变）
 
@@ -200,7 +200,7 @@ docker build -t fishops-front ./front
 
 | 位置 | 旧值 | 新值 |
 | --- | --- | --- |
-| 镜像引用 | `ghcr.io/orvice/neo-line` | `ghcr.io/orvice/fishops`（旧名仍发布过渡别名，可暂不切换） |
+| 镜像引用 | `ghcr.io/orvice/neo-line` | `ghcr.io/orvice/fishops`（旧名仍发布过渡别名，内容是同一份新镜像） |
 | 镜像引用（前端） | `ghcr.io/orvice/neo-line-front` | `ghcr.io/orvice/fishops-front` |
 | Docker Compose 服务名 | `neo-line` | `fishops`（前端镜像默认 `BACKEND_URL` 已指向 `http://fishops:8080`；沿用旧服务名时显式设置 `BACKEND_URL`） |
 | 容器内可执行文件 | `/app/neo-line` | `/app/fishops` |
@@ -213,14 +213,14 @@ Linux 上路径大小写敏感：容器内路径已统一为小写 `fishops`，�
 
 ### 升级步骤
 
-1. 先升级镜像引用（或继续使用过渡别名），确认新副本健康：`curl http://<host>:8080/ping` 与 `/metrics` 中 `neoline_*` 指标仍在。
+1. 先升级镜像引用（或继续使用过渡别名），确认新副本健康：`curl http://<host>:8080/ping`，以及 `http://<host>:2223/metrics` 中 `neoline_*` 指标仍在。
 2. 滚动重启。新旧副本共用同一数据库、Redis 前缀与 RPC 路径，可安全并存。
 3. 观察一个告警周期，确认 webhook 通知与证书分发正常。
 4. 可选：把凭据环境变量迁移到 `FISHOPS_` 前缀，迁移后重启；两套前缀同时存在时以新前缀为准。
 
 ### 回滚
 
-1. 把镜像引用改回 `ghcr.io/orvice/neo-line`（或旧 tag）。
+1. 把镜像固定到更名前的版本 `ghcr.io/orvice/neo-line:sha-1027d10`（前端为 `neo-line-front:sha-1027d10`）。不要用旧名的 `latest` / `main`，它们已指向新版本。
 2. 重启。**不需要回滚数据库或 Redis**：本次改动没有写入任何新结构的持久化数据，旧版本可直接读取当前数据库。
 3. 若已迁移环境变量，新前缀变量对旧版本无效，需同时保留 `NEOLINE_` 前缀的副本，或把变量名改回。
 
