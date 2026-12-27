@@ -194,6 +194,11 @@ func requiresAdmin(procedure string) bool {
 	if service == "ServerIPHistoryService" {
 		return true
 	}
+	// Decided per source by operationHistorySources, which is consulted first.
+	// Listed here so losing that check would narrow access, not widen it.
+	if service == "OperationHistoryService" {
+		return true
+	}
 	return strings.HasPrefix(method, "Create") ||
 		strings.HasPrefix(method, "Update") ||
 		strings.HasPrefix(method, "Delete")
@@ -240,6 +245,11 @@ func (s *Service) authInterceptor() connect.UnaryInterceptorFunc {
 				// domain service.
 				if !k8s.ConsoleRolePermission(session.Role).Allows(want) {
 					return nil, connect.NewError(connect.CodePermissionDenied, errors.New("insufficient kubernetes permission"))
+				}
+			} else if isOperationHistoryProcedure(procedure) {
+				// The handler limits the timeline to the sources this role may view.
+				if len(operationHistorySources(session.Role)) == 0 {
+					return nil, connect.NewError(connect.CodePermissionDenied, errors.New("insufficient permission to view operation history"))
 				}
 			} else if requiresAdmin(procedure) && session.Role != store.RoleAdmin {
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("admin role required"))
@@ -312,6 +322,7 @@ func (s *Service) auditInterceptor() connect.UnaryInterceptorFunc {
 				DurationMS:   time.Since(start).Milliseconds(),
 				RemoteIP:     req.Peer().Addr,
 				UserAgent:    req.Header().Get("User-Agent"),
+				Metadata:     holder.auditMetadata,
 				OccurredAt:   start.UTC(),
 			}
 			if holder.session != nil {
@@ -461,6 +472,8 @@ func auditResourceType(procedure string) string {
 		return "config"
 	case "ServerIPHistoryService":
 		return "server_ip_history"
+	case "OperationHistoryService":
+		return "operation_history"
 	case "KubernetesService":
 		return "kubernetes_cluster"
 	case "KubernetesClusterService":

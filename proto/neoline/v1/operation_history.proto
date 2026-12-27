@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package neoline.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/orvice/FishOps/pkg/proto/neoline/v1;neolinev1";
+
+// OperationHistorySource names the module that owns a record. Operation ids are
+// only unique within one source.
+enum OperationHistorySource {
+  OPERATION_HISTORY_SOURCE_UNSPECIFIED = 0;
+  OPERATION_HISTORY_SOURCE_IP_ROTATION = 1;
+  OPERATION_HISTORY_SOURCE_SSH = 2;
+  OPERATION_HISTORY_SOURCE_CERTIFICATE = 3;
+}
+
+// OperationOutcome is the cross-module reading of a record's own status. It is
+// derived for filtering and display; raw_status stays authoritative.
+enum OperationOutcome {
+  OPERATION_OUTCOME_UNSPECIFIED = 0;
+  OPERATION_OUTCOME_IN_PROGRESS = 1;
+  OPERATION_OUTCOME_SUCCEEDED = 2;
+  OPERATION_OUTCOME_FAILED = 3;
+  OPERATION_OUTCOME_CANCELED = 4;
+  // The operation ended or stalled in a state only a person can settle, for
+  // example an IP rotation whose service did not recover.
+  OPERATION_OUTCOME_NEEDS_ATTENTION = 5;
+  // The result was not recorded or is no longer retained.
+  OPERATION_OUTCOME_UNKNOWN = 6;
+}
+
+enum OperationTrigger {
+  // Not recorded.
+  OPERATION_TRIGGER_UNSPECIFIED = 0;
+  OPERATION_TRIGGER_MANUAL = 1;
+  OPERATION_TRIGGER_AUTOMATIC = 2;
+  OPERATION_TRIGGER_APPROVAL = 3;
+}
+
+// ServerOperation is one redacted entry of a Server's operation timeline. It
+// never carries SSH commands or output, provider endpoints, credentials or
+// certificate material.
+message ServerOperation {
+  OperationHistorySource source = 1;
+  string operation_id = 2;
+  string server_id = 3;
+  // Source-specific kind: rotate; exec or exec_async; issue, renew or revoke.
+  string type = 4;
+  OperationOutcome outcome = 5;
+  // The owning module's status, verbatim. Empty when it was not recorded.
+  string raw_status = 6;
+  // Account email, MCP token prefix or policy name. Empty when not recorded.
+  string actor = 7;
+  // Entry point the operation came through: api, mcp, policy or system. Empty
+  // when not recorded.
+  string entrypoint = 8;
+  OperationTrigger trigger = 9;
+  // The owning module's redacted summary, if it has one.
+  string summary = 10;
+  google.protobuf.Timestamp started_at = 11;
+  // Unset while in progress or when not recorded.
+  google.protobuf.Timestamp finished_at = 12;
+  // SSH only: set when the command ran to completion.
+  optional int32 exit_code = 13;
+  // IP rotation only.
+  string previous_ip = 14;
+  string result_ip = 15;
+  // Certificate only.
+  string managed_certificate_id = 16;
+  // Certificate only: the first domain of the certificate at that time.
+  string primary_domain = 17;
+  // True when the record predates server attribution and was matched through the
+  // certificate's current server assignment.
+  bool server_inferred = 18;
+}
+
+message ListServerOperationsRequest {
+  string server_id = 1;
+  // Empty means every source the caller may view. Naming a source the caller may
+  // not view is rejected with permission_denied.
+  repeated OperationHistorySource sources = 2;
+  repeated OperationOutcome outcomes = 3;
+  // Inclusive lower and exclusive upper bound on started_at.
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp end_time = 5;
+  // Defaults to 50, capped at 200.
+  uint32 page_size = 6;
+  // Opaque. Only valid with the same server_id and filters that produced it.
+  string page_token = 7;
+}
+
+message ListServerOperationsResponse {
+  // Newest first. A page may be shorter than page_size, even empty, while
+  // next_page_token is set, when an outcome filter skipped most records.
+  repeated ServerOperation operations = 1;
+  string next_page_token = 2;
+  // Sources this caller may view.
+  repeated OperationHistorySource available_sources = 3;
+}
+
+// OperationHistoryService is a read-only view over the operation records other
+// modules own. It starts, retries and changes nothing.
+service OperationHistoryService {
+  rpc ListServerOperations(ListServerOperationsRequest) returns (ListServerOperationsResponse) {}
+}

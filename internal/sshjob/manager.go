@@ -48,6 +48,18 @@ type Config struct {
 	InstanceID string
 	// Now overrides the clock (tests).
 	Now func() time.Time
+	// OnFinish is called once per job, by the replica whose write moved it to a
+	// terminal state. It runs synchronously and must bound its own work.
+	OnFinish func(Completion)
+}
+
+// Completion is the terminal outcome of a job, without its command or output.
+type Completion struct {
+	JobID      string
+	ServerID   string
+	Status     Status
+	ExitCode   int
+	FinishedAt time.Time
 }
 
 // DefaultConfig returns the documented defaults.
@@ -168,8 +180,9 @@ func (m *Manager) now() time.Time { return m.cfg.Now() }
 
 // localJob is the in-process state of a job owned by this instance.
 type localJob struct {
-	id     string
-	cancel context.CancelCauseFunc
+	id       string
+	serverID string
+	cancel   context.CancelCauseFunc
 
 	appendMu sync.Mutex // serialises stream appends to keep stdout/stderr ordered
 	cmu      sync.Mutex // guards the counters below
@@ -299,18 +312,18 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (Snapshot, error)
 	cancelCh, release, err := m.store.SubscribeCancel(sctx, meta.JobID)
 	cancel()
 	if err != nil {
-		m.finishNow(meta.JobID, Final{Status: StatusFailed, ExitCode: -1, Error: "subscribe to cancel channel: " + err.Error(), FinishedAt: m.now()})
+		m.finishNow(meta.JobID, meta.ServerID, Final{Status: StatusFailed, ExitCode: -1, Error: "subscribe to cancel channel: " + err.Error(), FinishedAt: m.now()})
 		return Snapshot{}, m.storeErr(err)
 	}
 
 	base, cancelBase := context.WithCancelCause(context.Background())
-	job := &localJob{id: meta.JobID, cancel: cancelBase}
+	job := &localJob{id: meta.JobID, serverID: meta.ServerID, cancel: cancelBase}
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
 		release()
 		cancelBase(errShutdown)
-		m.finishNow(meta.JobID, Final{Status: StatusLost, ExitCode: -1, Error: "instance shutting down", FinishedAt: m.now()})
+		m.finishNow(meta.JobID, meta.ServerID, Final{Status: StatusLost, ExitCode: -1, Error: "instance shutting down", FinishedAt: m.now()})
 		return Snapshot{}, ErrShuttingDown
 	}
 	m.local[meta.JobID] = job
@@ -468,7 +481,7 @@ func (m *Manager) Shutdown(ctx context.Context) {
 	case <-done:
 	case <-ctx.Done():
 		for _, j := range jobs {
-			m.finishNow(j.id, Final{Status: StatusLost, ExitCode: -1, Error: "instance shut down before the command finished", FinishedAt: m.now()})
+			m.finishNow(j.id, j.serverID, Final{Status: StatusLost, ExitCode: -1, Error: "instance shut down before the command finished", FinishedAt: m.now()})
 		}
 	}
 }
@@ -499,10 +512,13 @@ func (m *Manager) getMeta(ctx context.Context, jobID string) (Meta, error) {
 				Error: fmt.Sprintf("no heartbeat from owner instance for over %s", m.cfg.LostAfter),
 			}
 			sctx, cancel := m.storeCtx(ctx, 0)
-			_, ferr := m.store.Finish(sctx, jobID, final)
+			finished, ferr := m.store.Finish(sctx, jobID, final)
 			cancel()
 			if ferr != nil {
 				return Meta{}, m.storeErr(ferr)
+			}
+			if finished {
+				m.notifyFinished(jobID, meta.ServerID, final)
 			}
 			sctx, cancel = m.storeCtx(ctx, 0)
 			meta, err = m.store.GetMeta(sctx, jobID)
@@ -716,7 +732,7 @@ func (m *Manager) run(base context.Context, job *localJob, req StartRequest, tim
 	default:
 		final.Status, final.ExitCode, final.Error = StatusFailed, -1, err.Error()
 	}
-	m.finishNow(job.id, final)
+	m.finishNow(job.id, job.serverID, final)
 	m.log.Info("ssh job finished", "job_id", job.id, "server_id", req.ServerID, "status", final.Status, "exit_code", final.ExitCode)
 }
 
@@ -760,18 +776,40 @@ func (m *Manager) onChunk(job *localJob, stream string, p []byte) {
 
 // finishNow writes a terminal state, retrying briefly: a failure here would
 // leave the job "running" until the lost-heartbeat sweep catches it.
-func (m *Manager) finishNow(jobID string, final Final) {
+func (m *Manager) finishNow(jobID, serverID string, final Final) {
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		sctx, cancel := context.WithTimeout(context.Background(), m.cfg.StoreTimeout)
-		_, err = m.store.Finish(sctx, jobID, final)
+		var finished bool
+		finished, err = m.store.Finish(sctx, jobID, final)
 		cancel()
 		if err == nil {
+			if finished {
+				m.notifyFinished(jobID, serverID, final)
+			}
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	m.log.Error("ssh job finish failed", "job_id", jobID, "status", final.Status, "error", err.Error())
+}
+
+func (m *Manager) notifyFinished(jobID, serverID string, final Final) {
+	if m.cfg.OnFinish == nil {
+		return
+	}
+	m.cfg.OnFinish(Completion{
+		JobID:      jobID,
+		ServerID:   serverID,
+		Status:     final.Status,
+		ExitCode:   final.ExitCode,
+		FinishedAt: final.FinishedAt,
+	})
+}
+
+// Status returns a job's current metadata without reading its output.
+func (m *Manager) Status(ctx context.Context, jobID string) (Meta, error) {
+	return m.getMeta(ctx, jobID)
 }
 
 func truncate(s string, max int) string {

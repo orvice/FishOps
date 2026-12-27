@@ -33,6 +33,9 @@ func (t *tools) sshExec(ctx context.Context, _ *mcp.CallToolRequest, in sshExecI
 	}
 	timeout := time.Duration(in.TimeoutSeconds) * time.Second
 	res, err := t.ssh.Exec(ctx, target, in.Command, timeout)
+	for key, value := range nlssh.ExecAuditMetadata(res.ExitCode, err) {
+		recordAuditMetadata(ctx, key, value)
+	}
 	if err != nil {
 		return nil, sshExecOutput{}, err
 	}

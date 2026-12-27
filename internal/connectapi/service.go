@@ -15,6 +15,7 @@ import (
 	"github.com/orvice/FishOps/internal/iprotation/executor"
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/ophistory"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
 	"github.com/orvice/FishOps/internal/store"
 	"github.com/orvice/FishOps/pkg/proto/neoline/v1/neolinev1connect"
@@ -50,6 +51,8 @@ type Service struct {
 	// executor), in which case every procedure answers failed_precondition rather
 	// than an empty policy list that would read as "automation configured off".
 	ipRotationPolicySvc *ipRotationPolicyAdminService
+	// operationHistory backs the OperationHistoryService.
+	operationHistory *ophistory.Service
 }
 
 // Option customises the Connect service at registration time. Options are
@@ -180,6 +183,9 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// failed_precondition, which is a precise answer, while an unmounted route
 	// would answer Unimplemented and look like a routing bug.
 	mux.Handle(neolinev1connect.NewIPRotationPolicyServiceHandler(svc, handlerOpts))
+	// Read-only view over the operation records of other modules. Visible sources
+	// depend on the caller's role.
+	mux.Handle(neolinev1connect.NewOperationHistoryServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewDataServiceHandler(svc, handlerOpts, connect.WithReadMaxBytes(16<<20)))
 	// Kubernetes cluster access. Mounted unconditionally: with no cluster
 	// configured the handlers answer "not configured", which is more useful to an

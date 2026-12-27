@@ -81,14 +81,13 @@ func (m *Manager) createPendingRevokeOperation(ctx context.Context, cert store.M
 			KeyType:              cert.KeyType,
 		}
 	}
-	return m.store.CreateCertificateOperation(ctx, store.CertificateOperation{
-		ManagedCertificateID: cert.ID,
-		Type:                 store.CertOpTypeRevoke,
-		Status:               store.CertOpStatusPending,
-		AttemptCount:         0,
-		ConfigSnapshot:       snapshot,
-		TargetVersionID:      versionID,
-		RevokeReason:         reason,
+	return m.createOperation(ctx, cert, store.CertificateOperation{
+		Type:            store.CertOpTypeRevoke,
+		Status:          store.CertOpStatusPending,
+		AttemptCount:    0,
+		ConfigSnapshot:  snapshot,
+		TargetVersionID: versionID,
+		RevokeReason:    reason,
 	})
 }
 
