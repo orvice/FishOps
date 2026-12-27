@@ -31,6 +31,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { CertificateAccessTokenPanel } from "@/components/certificate-access-token-panel"
 import { ServerIPHistoryPanel } from "@/components/server-ip-history-panel"
 import { IPRotationPanel } from "@/components/ip-rotation-panel"
+import { ServerOperationHistoryPanel } from "@/components/server-operation-history-panel"
 import { TableSkeleton } from "@/components/table-skeleton"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -97,6 +98,15 @@ export function ServerDetailPage() {
     managedCertsQuery.data?.certificates?.filter((c) =>
       (c.server_ids ?? []).includes(serverId)
     ) ?? []
+
+  const canViewRotation =
+    user?.role === "admin" ||
+    user?.role === "ip_rotation_viewer" ||
+    user?.role === "ip_rotation_configurator" ||
+    user?.role === "ip_rotation_operator"
+  // Rotation records are the least restricted source of the timeline, so whoever
+  // may see them has something to see there. The server filters the rest.
+  const canViewOperations = canViewRotation
 
   if (serverQuery.isLoading) {
     return <div className="text-muted-foreground py-10 text-center">加载中…</div>
@@ -170,7 +180,8 @@ export function ServerDetailPage() {
       )}
 
       <Tabs defaultValue="monitors">
-        <TabsList>
+        {/* Scrolls on its own so the tabs never widen the page on a phone. */}
+        <TabsList className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="monitors">监控项 ({monitors.length})</TabsTrigger>
           <TabsTrigger value="events">状态事件 ({events.length})</TabsTrigger>
           <TabsTrigger value="certificates">
@@ -181,6 +192,9 @@ export function ServerDetailPage() {
             <TabsTrigger value="ip-history">公网 IP 历史</TabsTrigger>
           )}
           <TabsTrigger value="ip-rotation">IP Rotation</TabsTrigger>
+          {canViewOperations && (
+            <TabsTrigger value="operations">操作历史</TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="monitors">
@@ -400,12 +414,7 @@ export function ServerDetailPage() {
         <TabsContent value="ip-rotation">
           <IPRotationPanel
             serverId={serverId}
-            canView={
-              user?.role === "admin" ||
-              user?.role === "ip_rotation_viewer" ||
-              user?.role === "ip_rotation_configurator" ||
-              user?.role === "ip_rotation_operator"
-            }
+            canView={canViewRotation}
             canConfigure={
               user?.role === "admin" || user?.role === "ip_rotation_configurator"
             }
@@ -414,6 +423,11 @@ export function ServerDetailPage() {
             }
           />
         </TabsContent>
+        {canViewOperations && (
+          <TabsContent value="operations">
+            <ServerOperationHistoryPanel key={serverId} serverId={serverId} />
+          </TabsContent>
+        )}
       </Tabs>
 
       <MonitorForm

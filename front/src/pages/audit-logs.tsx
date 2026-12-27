@@ -53,6 +53,7 @@ const defaultFilters: AuditFilters = {
 const sourceLabels: Record<string, string> = {
   api: "API",
   mcp: "MCP",
+  system: "系统",
 }
 
 const actionLabels: Record<string, string> = {
@@ -60,6 +61,7 @@ const actionLabels: Record<string, string> = {
   create: "创建",
   update: "更新",
   delete: "删除",
+  ssh_job_finished: "SSH 任务结束",
   // Kubernetes operations. The server writes one action per verb, shared by the
   // console RPC and the MCP tool, so these labels cover both entrypoints.
   list_clusters: "列出集群",
@@ -91,6 +93,7 @@ const resourceTypeLabels: Record<string, string> = {
   mcp_token: "MCP token",
   ssh: "SSH",
   audit_log: "audit log",
+  operation_history: "操作历史",
   settings: "settings",
   auth: "auth",
   kubernetes_cluster: "Kubernetes",
@@ -243,6 +246,7 @@ export function AuditLogsPage() {
                 <SelectItem value="all">全部来源</SelectItem>
                 <SelectItem value="api">API</SelectItem>
                 <SelectItem value="mcp">MCP</SelectItem>
+                <SelectItem value="system">系统</SelectItem>
               </SelectContent>
             </Select>
           </FilterField>
