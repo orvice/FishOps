@@ -91,12 +91,12 @@ SSH 以审计日志为准，因为异步任务只存在 Redis 中，结束 24 �
 
 任务结束记录由使任务进入终态的副本写入，每个任务一条，不含命令与输出。写入失败只记日志，不影响任务；此时 24 小时内仍可从 Redis 读到结果，之后显示「结果未知」。
 
-索引在启动时创建：
+索引在启动后于后台创建，不阻塞启动：
 
 - `audit_logs`：`by_resource_occurred_at`（`resource_type`、`resource_id`、`occurred_at` 倒序、`id` 倒序）
 - `certificate_operations`：`server_created`（`server_ids`、`created_at` 倒序）
 
-`audit_logs` 较大时，首次启动建索引需要一些时间。
+创建期间时间线可用但较慢，创建期限 30 分钟。失败只记录警告日志，下次启动时重试；完成时日志为 `operation history indexes ready`。
 
 ## 故障表现
 

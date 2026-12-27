@@ -363,9 +363,9 @@ func main() {
 				if err := mongoStore.EnsureIPRotationIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure ip rotation indexes: %w", err)
 				}
-				if err := mongoStore.EnsureOperationHistoryIndexes(ctx); err != nil {
-					return fmt.Errorf("ensure operation history indexes: %w", err)
-				}
+				// Runs past this function: the startup deadline is too short for an
+				// index over a large audit log.
+				bootstrap.EnsureOperationHistoryIndexes(schedCtx, mongoStore)
 				if err := mongoStore.EnsureIPRotationPolicyIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure ip rotation policy indexes: %w", err)
 				}
