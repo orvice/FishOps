@@ -315,6 +315,13 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - 两者都**不覆盖**远端对象、**不自动重试**。控制台把它映射为 409 并只提供「重新加载最新状态」，不提供重试按钮。
 - 高并发场景下操作者需手动重读重试，这是刻意的取舍。
 
+## ServerOperation
+
+**ServerOperation** 是 Server 操作历史中的一条只读记录，由换 IP、SSH 或证书模块的已有记录映射而来。它不单独存储，也不能用来执行或重试操作。
+
+- 以 `(source, operation_id)` 标识；`operation_id` 只在同一来源内唯一。
+- `outcome` 是跨模块的统一状态，仅供筛选和展示；`raw_status` 是模块自己的状态，以它为准。
+
 ## 相关架构决策
 
 见 [docs/adr/](./docs/adr/)：
