@@ -22,6 +22,9 @@ func (s *Service) Exec(ctx context.Context, req *connect.Request[pb.SshServiceEx
 		return nil, err
 	}
 	res, err := s.ssh.Exec(ctx, target, command, time.Duration(req.Msg.GetTimeoutSeconds())*time.Second)
+	for key, value := range nlssh.ExecAuditMetadata(res.ExitCode, err) {
+		recordAuditMetadata(ctx, key, value)
+	}
 	if err != nil {
 		return nil, sshExecError(err)
 	}

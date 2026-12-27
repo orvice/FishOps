@@ -29,6 +29,7 @@ import (
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/mcpserver"
+	"github.com/orvice/FishOps/internal/ophistory"
 	"github.com/orvice/FishOps/internal/scheduler"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
 	"github.com/orvice/FishOps/internal/sshjob"
@@ -279,10 +280,16 @@ func main() {
 			// worker is disabled, which makes the API report Unimplemented and
 			// keeps the MCP tools unregistered.
 			ipMgr := ipHistoryRuntime.ManagerOrNil()
+			// A nil *sshjob.Manager must stay a nil interface.
+			var sshJobStatus ophistory.Jobs
+			if sshJobs != nil {
+				sshJobStatus = sshJobs
+			}
 			// The alert query surface is read-only and admin-only on the Connect
 			// side; it can never write, rotate an IP, or call a provider.
 			connectapi.Register(r, apiStore, certRuntime.Manager, sshRunner, ipMgr, ipRotationExec,
 				connectapi.WithGrafanaAlertQuery(grafanaAlertQuery),
+				connectapi.WithOperationHistory(ophistory.New(mongoStore, sshJobStatus)),
 				connectapi.WithKubernetes(k8sService),
 				// The cluster-connection management surface. Admin-only, enforced
 				// both by the auth interceptor and by the domain manager.
@@ -356,6 +363,9 @@ func main() {
 				if err := mongoStore.EnsureIPRotationIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure ip rotation indexes: %w", err)
 				}
+				// Runs past this function: the startup deadline is too short for an
+				// index over a large audit log.
+				bootstrap.EnsureOperationHistoryIndexes(schedCtx, mongoStore)
 				if err := mongoStore.EnsureIPRotationPolicyIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure ip rotation policy indexes: %w", err)
 				}
@@ -405,7 +415,9 @@ func main() {
 					if rdb == nil {
 						return fmt.Errorf("init ssh jobs: redis client %q is not configured", redisKey)
 					}
-					sshJobs = sshjob.NewManager(sshjob.NewRedisStore(rdb, sshjob.RedisStoreOptions{}), sshRunner, sshjob.Config{})
+					sshJobs = sshjob.NewManager(sshjob.NewRedisStore(rdb, sshjob.RedisStoreOptions{}), sshRunner, sshjob.Config{
+						OnFinish: bootstrap.RecordSSHJobResults(mongoStore),
+					})
 					log.Println("async SSH jobs enabled")
 				}
 				cloudSigmaRegistry, err = newCloudSigmaRegistry(appCfg.CloudSigma)

@@ -29,6 +29,8 @@
 | `started_at` / `finished_at` | operation 首次开始与终态/成功结束时间 |
 | `config_snapshot` | 创建时冻结的签发参数 |
 | `error_summary` / `warning` | 脱敏错误与告警（不含 token、PEM、ACME order URL） |
+| `actor` / `source` / `trigger` | 创建者邮箱、入口（`api` / `system`）与触发方式（`manual` / `automatic`）；早期记录没有这些字段 |
+| `server_ids` | 创建时证书绑定的 Server，未绑定为空数组；之后改绑不会改写。早期记录没有此字段 |
 
 ## Lease 生命周期
 

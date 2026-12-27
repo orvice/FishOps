@@ -23,6 +23,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 - [证书管理 — 首版范围外](./certificate-management-out-of-scope.md) — 明确不在首版内的能力边界
 - [公网 IP 追踪与历史](./server-ip-history.md) — DDNS 观测、365 天保留、手动刷新、MCP 三工具权限与回滚
 - [Server IP 轮换 — 契约、执行与运维](./server-ip-rotation.md) — 手动更换公网 IPv4 的状态机、存储约束、Protobuf 契约、异步执行与恢复、权限审计、界面、MCP 与运维
+- [Server 操作历史](./server-operation-history.md) — 换 IP、SSH 与证书操作的只读时间线：数据来源、统一状态、按角色过滤、展示限制与回滚
 - [自动化策略与审批 — 领域模型、存储、引擎与入口边界](./ip-rotation-automation-policy.md) — 四模式策略（默认关闭）、告警白名单匹配（空规则 fail-closed）、显式自动授权与配置版本绑定、单机/全局暂停、审批单状态机、`(server_id, episode_id)` 周期去重、脱敏决策审计、MongoDB 集合与索引、`IPRotationPolicyService` 全部 18 个 RPC 与 D5 权限矩阵、与 Webhook 解耦的异步消费管道、统一护栏管道与预演、发前二次重查（TOCTOU）、MCP 只读投影与零绕过、运行时装配与优雅停机、回滚
 - [Kubernetes 多集群管理](./kubernetes-multi-cluster.md) — 集群连接由 Web 控制台管理并存于 MongoDB（三种互斥认证方式、`optional bool` TLS presence、`api_server` 可更新、热生效）、每集群独立凭据隔离、控制台/MCP 共享权限、`KubernetesClusterService` 与 `KubernetesService` 的权限分离、10 类资源只读查询、Workload→Pod 关联、关联 Events、Pod 当前/上次容器日志、注解过滤、临时修改与 `resource_version` 乐观并发、回读与手动恢复审计、控制台只读集群浏览器与防串集群切换、控制台写确认流与逐行路由 diff、集群连接管理界面、审计/MCP 页联动、最小权限 RBAC 示例、MCP JSON-RPC 调用示例、操作者真实环境验收步骤与验收追踪矩阵
 - [CloudSigma Clark 只读接入与 PH1 预检](./cloudsigma-readonly-preflight.md) — 受保护凭据引用、Clark 区域与只读端点白名单、D4 预检口径、受控本地绑定配置、仅管理员 Admin API 与 3 个只读 MCP 工具、回滚说明

@@ -6,6 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/orvice/FishOps/internal/sshjob"
+	"github.com/orvice/FishOps/internal/store"
 )
 
 type sshExecStartInput struct {
@@ -134,6 +135,8 @@ func (t *tools) sshExecStart(ctx context.Context, _ *mcp.CallToolRequest, in ssh
 	if err != nil {
 		return nil, sshJobOutput{}, err
 	}
+	// Links this call, which names the caller and Server, to the job's result.
+	recordAuditMetadata(ctx, store.AuditMetaSSHJobID, snap.Meta.JobID)
 	return nil, jobOutput(snap, false), nil
 }
 

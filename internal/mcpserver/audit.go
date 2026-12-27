@@ -14,7 +14,9 @@ import (
 func addAuditedTool[In, Out any](srv *mcp.Server, tool *mcp.Tool, st store.Store, handler mcp.ToolHandlerFor[In, Out]) {
 	wrapped := func(ctx context.Context, req *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		start := time.Now()
-		result, output, err := handler(ctx, req, input)
+		// The handler can add facts only it knows, such as a command's exit code.
+		metadata := map[string]string{"token_source": contextString(ctx, mcpContextTokenSourceKey)}
+		result, output, err := handler(context.WithValue(ctx, auditMetadataKey{}, metadata), req, input)
 
 		entry := store.AuditLog{
 			Source:       "mcp",
@@ -24,7 +26,7 @@ func addAuditedTool[In, Out any](srv *mcp.Server, tool *mcp.Tool, st store.Store
 			ResourceID:   resourceID(input),
 			Success:      err == nil,
 			DurationMS:   time.Since(start).Milliseconds(),
-			Metadata:     map[string]string{"token_source": contextString(ctx, mcpContextTokenSourceKey)},
+			Metadata:     metadata,
 			OccurredAt:   start.UTC(),
 		}
 		if cmd := commandField(input); cmd != "" {
@@ -43,6 +45,16 @@ func addAuditedTool[In, Out any](srv *mcp.Server, tool *mcp.Tool, st store.Store
 		return result, output, err
 	}
 	mcp.AddTool(srv, tool, wrapped)
+}
+
+type auditMetadataKey struct{}
+
+// recordAuditMetadata adds an entry to the audit row of the current tool call.
+// Never pass output or secrets.
+func recordAuditMetadata(ctx context.Context, key, value string) {
+	if metadata, ok := ctx.Value(auditMetadataKey{}).(map[string]string); ok {
+		metadata[key] = value
+	}
 }
 
 func logMCPAudit(st store.Store, entry store.AuditLog) {

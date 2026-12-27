@@ -101,6 +101,14 @@ type CertificateOperation struct {
 	DeadlineAt           *time.Time           `bson:"deadline_at,omitempty" json:"deadline_at,omitempty"`
 	CreatedAt            time.Time            `bson:"created_at" json:"created_at"`
 	UpdatedAt            time.Time            `bson:"updated_at" json:"updated_at"`
+
+	// Attribution, fixed at creation. Records written before these fields existed
+	// have none of them; ServerIDs is then nil, while a new operation on an
+	// unassigned certificate records an empty list.
+	Actor     string   `bson:"actor,omitempty" json:"actor,omitempty"`
+	Source    string   `bson:"source,omitempty" json:"source,omitempty"`
+	Trigger   string   `bson:"trigger,omitempty" json:"trigger,omitempty"`
+	ServerIDs []string `bson:"server_ids" json:"server_ids"`
 }
 
 func (s *MongoStore) certificateOperations() *mongo.Collection {
@@ -162,6 +170,9 @@ func (s *MongoStore) CreateCertificateOperation(ctx context.Context, op Certific
 	}
 	op.CreatedAt = now
 	op.UpdatedAt = now
+	if op.ServerIDs == nil {
+		op.ServerIDs = []string{}
+	}
 	if op.DeadlineAt == nil {
 		deadline := now.Add(DefaultOperationTotalTimeout)
 		op.DeadlineAt = &deadline

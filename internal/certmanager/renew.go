@@ -69,11 +69,10 @@ func (m *Manager) createPendingRenewOperation(ctx context.Context, cert store.Ma
 		return store.CertificateOperation{}, ErrNoActiveVersion
 	}
 	snapshot := cert.ActiveVersion.ConfigSnapshot
-	return m.store.CreateCertificateOperation(ctx, store.CertificateOperation{
-		ManagedCertificateID: cert.ID,
-		Type:                 store.CertOpTypeRenew,
-		Status:               store.CertOpStatusPending,
-		AttemptCount:         0,
+	return m.createOperation(ctx, cert, store.CertificateOperation{
+		Type:         store.CertOpTypeRenew,
+		Status:       store.CertOpStatusPending,
+		AttemptCount: 0,
 		ConfigSnapshot: store.IssueConfigSnapshot{
 			Domains:              append([]string(nil), snapshot.Domains...),
 			CertificateIssuerID:  snapshot.CertificateIssuerID,
@@ -118,7 +117,10 @@ func (m *Manager) reconcileAutoRenew(ctx context.Context) {
 			}
 			continue
 		}
-		op, err := m.createPendingRenewOperation(ctx, cert)
+		op, err := m.createPendingRenewOperation(WithOperationOrigin(ctx, OperationOrigin{
+			Source:  OperationSourceSystem,
+			Trigger: OperationTriggerAutomatic,
+		}), cert)
 		if err != nil {
 			m.logger.WarnContext(ctx, "create pending renew operation", "certificate_id", cert.ID, "error", err)
 			continue

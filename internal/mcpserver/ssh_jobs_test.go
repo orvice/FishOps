@@ -483,6 +483,32 @@ func TestAuditCoversAsyncSSHTools(t *testing.T) {
 	}
 }
 
+func TestSSHAuditRecordsResultsWithoutOutput(t *testing.T) {
+	e := newJobsEnv(t)
+	c := e.replica(t, "a", sshjob.Config{})
+	c.mustCall(t, "ssh_exec", map[string]any{"server_id": "srv-1", "command": "out visible-output; exit 5"})
+	c.call(t, "ssh_exec", map[string]any{"server_id": "no-ssh", "command": "out x"})
+	start := c.mustCall(t, "ssh_exec_start", map[string]any{"server_id": "srv-1", "command": "out visible-output"})
+
+	execs := e.st.auditsFor("ssh_exec")
+	if m := execs[0].Metadata; m["ssh_status"] != "failed" || m["exit_code"] != "5" || !execs[0].Success {
+		t.Fatalf("a command that ran and exited 5: %+v", execs[0])
+	}
+	if m := execs[1].Metadata; m["ssh_status"] != "" || execs[1].Success {
+		t.Fatalf("a refused call must not claim the command ran: %+v", execs[1])
+	}
+	if got := e.st.auditsFor("ssh_exec_start")[0].Metadata["job_id"]; got == "" || got != str(start, "job_id") {
+		t.Fatalf("job_id = %q, want %q", got, str(start, "job_id"))
+	}
+	for _, row := range append(execs, e.st.auditsFor("ssh_exec_start")...) {
+		for key, value := range row.Metadata {
+			if key != "command" && strings.Contains(value, "visible-output") {
+				t.Fatalf("audit metadata %s carries command output: %q", key, value)
+			}
+		}
+	}
+}
+
 func TestAsyncSSHToolsRequireToken(t *testing.T) {
 	e := newJobsEnv(t)
 	gin.SetMode(gin.TestMode)

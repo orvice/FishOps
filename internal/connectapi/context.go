@@ -36,9 +36,13 @@ type certAccessTokenHolder struct {
 // audit interceptor tell its own pre-handler denial from a domain denial raised
 // inside the handler — the difference between "write the row here" and "the domain
 // service already wrote it".
+//
+// auditMetadata carries facts only the handler knows, such as a command's exit
+// code. Handlers must never put request bodies, output or secrets in it.
 type sessionHolder struct {
 	session        *store.Session
 	handlerReached bool
+	auditMetadata  map[string]string
 }
 
 func withSession(ctx context.Context, s store.Session) context.Context {
@@ -62,6 +66,18 @@ func markHandlerReached(ctx context.Context) {
 	if holder, ok := ctx.Value(sessionHolderCtxKey).(*sessionHolder); ok {
 		holder.handlerReached = true
 	}
+}
+
+// recordAuditMetadata adds an entry to the audit row of the current call.
+func recordAuditMetadata(ctx context.Context, key, value string) {
+	holder, ok := ctx.Value(sessionHolderCtxKey).(*sessionHolder)
+	if !ok {
+		return
+	}
+	if holder.auditMetadata == nil {
+		holder.auditMetadata = map[string]string{}
+	}
+	holder.auditMetadata[key] = value
 }
 
 func withSessionHolder(ctx context.Context) (context.Context, *sessionHolder) {

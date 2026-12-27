@@ -10,6 +10,17 @@ import (
 	pb "github.com/orvice/FishOps/pkg/proto/neoline/v1"
 )
 
+// withManualCertOrigin attributes certificate operations created by this call to
+// the signed-in user.
+func withManualCertOrigin(ctx context.Context) context.Context {
+	session, _ := sessionFromContext(ctx)
+	return certmanager.WithOperationOrigin(ctx, certmanager.OperationOrigin{
+		Actor:   session.Email,
+		Source:  certmanager.OperationSourceAPI,
+		Trigger: certmanager.OperationTriggerManual,
+	})
+}
+
 func (s *Service) ListManagedCertificates(ctx context.Context, req *connect.Request[pb.ListManagedCertificatesRequest]) (*connect.Response[pb.ListManagedCertificatesResponse], error) {
 	certs, next, err := s.certManager.ListManagedCertificates(ctx, pageLimit(req.Msg.GetPageSize()), req.Msg.GetPageToken())
 	if err != nil {
@@ -27,7 +38,7 @@ func (s *Service) CreateManagedCertificate(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	created, err := s.certManager.CreateManagedCertificate(ctx, input)
+	created, err := s.certManager.CreateManagedCertificate(withManualCertOrigin(ctx), input)
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -61,7 +72,7 @@ func (s *Service) UpdateManagedCertificate(ctx context.Context, req *connect.Req
 }
 
 func (s *Service) SubmitIssueOperation(ctx context.Context, req *connect.Request[pb.SubmitIssueOperationRequest]) (*connect.Response[pb.SubmitIssueOperationResponse], error) {
-	op, err := s.certManager.SubmitIssueOperation(ctx, req.Msg.GetManagedCertificateId())
+	op, err := s.certManager.SubmitIssueOperation(withManualCertOrigin(ctx), req.Msg.GetManagedCertificateId())
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -71,7 +82,7 @@ func (s *Service) SubmitIssueOperation(ctx context.Context, req *connect.Request
 }
 
 func (s *Service) SubmitRenewOperation(ctx context.Context, req *connect.Request[pb.SubmitRenewOperationRequest]) (*connect.Response[pb.SubmitRenewOperationResponse], error) {
-	op, err := s.certManager.SubmitRenewOperation(ctx, req.Msg.GetManagedCertificateId())
+	op, err := s.certManager.SubmitRenewOperation(withManualCertOrigin(ctx), req.Msg.GetManagedCertificateId())
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -81,7 +92,7 @@ func (s *Service) SubmitRenewOperation(ctx context.Context, req *connect.Request
 }
 
 func (s *Service) SubmitRevokeVersion(ctx context.Context, req *connect.Request[pb.SubmitRevokeVersionRequest]) (*connect.Response[pb.SubmitRevokeVersionResponse], error) {
-	op, err := s.certManager.SubmitRevokeVersion(ctx, req.Msg.GetManagedCertificateId(), req.Msg.GetVersionId(), revocationReasonFromProto(req.Msg.GetRevocationReason()))
+	op, err := s.certManager.SubmitRevokeVersion(withManualCertOrigin(ctx), req.Msg.GetManagedCertificateId(), req.Msg.GetVersionId(), revocationReasonFromProto(req.Msg.GetRevocationReason()))
 	if err != nil {
 		return nil, toConnectError(err)
 	}

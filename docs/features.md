@@ -110,7 +110,7 @@ FishOps 会为 Connect API 和 MCP tool 调用记录操作日志：
 `audit_logs` 字段：
 
 - `id`：审计记录 ID，格式 `aud_<uuid>`。
-- `source`：来源，`api` 或 `mcp`。
+- `source`：来源，`api`、`mcp` 或 `system`（异步 SSH 任务的结束记录）。
 - `actor_id` / `actor_email`：API 登录用户信息；公开接口和 MCP 可能为空。
 - `token_prefix`：MCP token 前缀，仅用于识别调用方，不含完整 token。
 - `action`：API 为 `read` / `create` / `update` / `delete`，MCP 为 tool 名。
@@ -119,7 +119,7 @@ FishOps 会为 Connect API 和 MCP tool 调用记录操作日志：
 - `success` / `error`：操作是否成功及错误摘要。
 - `duration_ms`：操作耗时。
 - `remote_ip` / `user_agent`：Connect API 请求来源信息。
-- `metadata`：扩展字段，例如 MCP token 来源。
+- `metadata`：扩展字段，例如 MCP token 来源、SSH 执行状态与退出码。
 - `occurred_at`：操作发生时间。
 
 初始需要从 MongoDB 读取的配置：
@@ -272,6 +272,20 @@ Down > Critical > Warning > Unknown > Healthy
 - 脱敏与审计：响应丢弃 `vnc_password`、`meta`、`owner` 等字段；审计 `resource_type: "cloudsigma"`，不含凭据或上游原始响应
 
 详见 [CloudSigma Clark 只读接入与 PH1 预检](./cloudsigma-readonly-preflight.md)。
+
+## Server 操作历史
+
+**状态：** 已实现
+
+Server 详情页「操作历史」页签和 `OperationHistoryService.ListServerOperations` 把换 IP、SSH 和证书操作汇总到一条只读时间线，支持按类型、状态和时间筛选。
+
+- 记录仍由各模块保存，时间线只读取；不提供执行、重试或核查入口，也没有 MCP 工具。
+- 统一状态为进行中、成功、失败、已取消、需人工处理、结果未知，并始终附上模块的原始状态。
+- 先按角色确定可见来源再分页：`admin` 可见全部，三个换 IP 角色只可见换 IP 记录，其他角色返回 `permission_denied`。
+- 不返回 SSH 命令与输出、供应商端点、凭据或证书内容。
+- 旧记录缺少的操作者、触发方式或结果显示为「未记录」；旧的证书操作按证书当前绑定的 Server 推算并标注。
+
+字段、状态映射、展示限制与回滚见 [Server 操作历史](./server-operation-history.md)。
 
 ## 端口探测
 
@@ -1141,7 +1155,7 @@ Redis 键（统一前缀 `neo-line:ssh-job:`）：
 - Redis 暂时不可用时异步任务工具快速返回 `ssh job store unavailable: ...`，不会静默降级或挂起。
 - 目标 Server 不存在、未开启 `ssh.enabled`、`job_id` 不存在、`cursor` 格式非法、参数越界都会返回明确的错误信息。
 
-审计：四个新工具的每次调用都写入 `audit_logs`，`resource_type` 为 `ssh`。`ssh_exec_start` 的 `resource_id` 为 `server_id` 并在 `metadata.command` 记录截断至 500 字符的命令；`ssh_job_get` 与 `ssh_job_cancel` 的 `resource_id` 为 `job_id`；`ssh_job_list` 在传入 `server_id` 时记录该值。
+审计：四个新工具的每次调用都写入 `audit_logs`，`resource_type` 为 `ssh`。`ssh_exec_start` 的 `resource_id` 为 `server_id` 并在 `metadata.command` 记录截断至 500 字符的命令；`ssh_job_get` 与 `ssh_job_cancel` 的 `resource_id` 为 `job_id`；`ssh_job_list` 在传入 `server_id` 时记录该值。`ssh_exec_start` 另在 `metadata.job_id` 记录任务 ID；任务结束时写入一条 `source=system`、`action=ssh_job_finished` 的记录，只含状态与退出码，因此任务从 Redis 过期后仍可查到结果。
 
 使用示例（Agent 视角）：
 
@@ -1233,6 +1247,7 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 - 需鉴权的接口：除上述公开 Connect procedure 外的所有 Connect API，包括 server / monitor / monitor group / notify group / MCP token 的读写操作、审计日志查询、SSH 远程执行、`SettingsService.UpdateSettings`、`AuthService.GetCurrentUser` 和 `AuthService.Logout`。
 - 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`AuditLogService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
 - `KubernetesService` 例外于上述 admin 规则，改由 Kubernetes 权限阶梯判定：`admin` 与 `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色无权限。详见 [Kubernetes 多集群管理](./kubernetes-multi-cluster.md)。
+- `OperationHistoryService` 按来源判定：`admin` 可见全部来源，`ip_rotation_viewer` / `ip_rotation_configurator` / `ip_rotation_operator` 只可见换 IP 记录，其他角色无权限。
 
 ## Kubernetes 多集群管理
 

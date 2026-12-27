@@ -395,11 +395,10 @@ func (m *Manager) createPendingIssueOperation(ctx context.Context, cert store.Ma
 		DNSProviderAccountID: cert.DNSProviderAccountID,
 		KeyType:              cert.KeyType,
 	}
-	return m.store.CreateCertificateOperation(ctx, store.CertificateOperation{
-		ManagedCertificateID: cert.ID,
-		Type:                 store.CertOpTypeIssue,
-		Status:               store.CertOpStatusPending,
-		AttemptCount:         0,
-		ConfigSnapshot:       snapshot,
+	return m.createOperation(ctx, cert, store.CertificateOperation{
+		Type:           store.CertOpTypeIssue,
+		Status:         store.CertOpStatusPending,
+		AttemptCount:   0,
+		ConfigSnapshot: snapshot,
 	})
 }
