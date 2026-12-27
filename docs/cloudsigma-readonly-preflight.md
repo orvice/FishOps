@@ -1,6 +1,6 @@
 # CloudSigma Clark 只读接入与 PH1 换 IP 预检
 
-本文档说明 neo-line 的 CloudSigma Clark 只读接入能力：受保护的凭据引用、区域与端点
+本文档说明 FishOps 的 CloudSigma Clark 只读接入能力：受保护的凭据引用、区域与端点
 白名单、PH1 换 IP 前置预检、受控本地实例绑定配置、仅管理员可用的只读 Admin API 与
 三个只读 MCP 工具。
 
@@ -41,16 +41,16 @@
 每个引用解析为两个环境变量：
 
 ```
-NEOLINE_CLOUDSIGMA_<REF>_EMAIL
-NEOLINE_CLOUDSIGMA_<REF>_PASSWORD
+FISHOPS_CLOUDSIGMA_<REF>_EMAIL
+FISHOPS_CLOUDSIGMA_<REF>_PASSWORD
 ```
 
 其中 `<REF>` 为引用**大写**并把 `-` 换成 `_`。例如 `credential_ref: "clark-prod"`
 对应：
 
 ```
-NEOLINE_CLOUDSIGMA_CLARK_PROD_EMAIL=ops@example.com
-NEOLINE_CLOUDSIGMA_CLARK_PROD_PASSWORD=<API 密码>
+FISHOPS_CLOUDSIGMA_CLARK_PROD_EMAIL=ops@example.com
+FISHOPS_CLOUDSIGMA_CLARK_PROD_PASSWORD=<API 密码>
 ```
 
 要点：
@@ -196,7 +196,7 @@ NEOLINE_CLOUDSIGMA_CLARK_PROD_PASSWORD=<API 密码>
 
 ```yaml
 cloudsigma:
-  bindings_path: "/etc/neo-line/cloudsigma-bindings.yaml"
+  bindings_path: "/etc/fishops/cloudsigma-bindings.yaml"
   timeout_seconds: 15          # 单次上游请求超时，默认 15
 ```
 
@@ -204,10 +204,10 @@ cloudsigma:
 
 ```yaml
 bindings:
-  - server_id: "srv-example-01"                       # NeoLine 侧 server id
+  - server_id: "srv-example-01"                       # FishOps 侧 server id
     region: "crk"                                     # 仅支持 Clark
     instance_uuid: "4e31777b-92b5-4633-9f31-c28443a63cfd"
-    credential_ref: "clark-prod"                      # 对应 NEOLINE_CLOUDSIGMA_CLARK_PROD_*
+    credential_ref: "clark-prod"                      # 对应 FISHOPS_CLOUDSIGMA_CLARK_PROD_*
     expected_public_ipv4: "198.51.100.24"             # 可选，用于检测静默改号
     enabled: true                                     # 仅显式 true 时生效
 ```
@@ -296,7 +296,7 @@ URL 全部来自已校验的绑定，请求参数无法指定或覆盖。未绑�
 
 ```bash
 curl -sS -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "https://neo-line.example.com/api/admin/cloudsigma/servers/srv-example-01/precheck"
+  "https://fishops.example.com/api/admin/cloudsigma/servers/srv-example-01/precheck"
 ```
 
 虚构响应（节选）：
@@ -395,7 +395,7 @@ go test -race ./internal/mcpserver/...       # MCP 工具与匿名绕过
 
 ### 8.3 手工验证建议
 
-1. 准备虚构绑定文件与两个环境变量（`NEOLINE_CLOUDSIGMA_<REF>_EMAIL` / `_PASSWORD`）。
+1. 准备虚构绑定文件与两个环境变量（`FISHOPS_CLOUDSIGMA_<REF>_EMAIL` / `_PASSWORD`）。
 2. 启动服务，确认日志出现 `CloudSigma read-only surface enabled with N binding(s)`。
 3. 用管理员 token 调用三个端点；用普通用户 token 确认 403；不带 token 确认 401。
 4. 用未绑定的 `server_id` 确认 404 且日志无上游请求。
@@ -434,7 +434,7 @@ go test -race ./internal/mcpserver/...       # MCP 工具与匿名绕过
 
 ```yaml
 # cloudsigma:
-#   bindings_path: "/etc/neo-line/cloudsigma-bindings.yaml"
+#   bindings_path: "/etc/fishops/cloudsigma-bindings.yaml"
 ```
 
 效果：
