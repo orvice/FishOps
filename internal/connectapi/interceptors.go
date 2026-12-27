@@ -159,6 +159,9 @@ func kubernetesPermission(procedure string) (k8s.Permission, bool) {
 // method-prefix rule below would otherwise leave alert history — including
 // per-server incident timing — readable by any signed-in viewer.
 //
+// AuditLogService is listed for the same reason: its only procedure is a read,
+// and audit rows carry the commands run over SSH along with who ran them.
+//
 // IPRotationPolicyService is listed for the same defensive reason: its
 // permission matrix lives in ipRotationRequiredPermission and is consulted
 // first, so this arm is only a backstop. Without it, a policy write whose method
@@ -171,7 +174,7 @@ func requiresAdmin(procedure string) bool {
 		return false
 	}
 	switch service {
-	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService":
+	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "AuditLogService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService":
 		return true
 	// Kubernetes cluster connection management decides which clusters exist at
 	// all, so it is strictly admin-only. It is a separate service from

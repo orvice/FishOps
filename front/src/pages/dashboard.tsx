@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 
 import { api, ApiError } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import type {
   AuditLog,
   HealthStatus,
@@ -87,6 +88,8 @@ type MonitorRow = {
 }
 
 export function DashboardPage() {
+  const { user } = useAuth()
+  const isAdmin = user?.role === "admin"
   const overviewQuery = useQuery({
     queryKey: ["dashboard-status-overview"],
     queryFn: () => api.getStatusOverview(),
@@ -110,6 +113,9 @@ export function DashboardPage() {
   const auditQuery = useQuery({
     queryKey: ["dashboard-audit-logs"],
     queryFn: () => api.listAuditLogs({ page_size: 8 }),
+    // Audit logs are admin-only on the server; asking as anyone else would only
+    // put a permission error on the dashboard.
+    enabled: isAdmin,
     refetchInterval: 60_000,
   })
   const managedCertsQuery = useQuery({
@@ -197,7 +203,7 @@ export function DashboardPage() {
     serversQuery.refetch()
     groupsQuery.refetch()
     notifyQuery.refetch()
-    auditQuery.refetch()
+    if (isAdmin) auditQuery.refetch()
     managedCertsQuery.refetch()
   }
 
@@ -370,17 +376,19 @@ export function DashboardPage() {
             </CardContent>
           </Card>
 
-          <Card className="py-0">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <FileSearch className="size-4" />
-                最近审计
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-0">
-              <AuditList logs={auditLogs} loading={auditQuery.isLoading} />
-            </CardContent>
-          </Card>
+          {isAdmin && (
+            <Card className="py-0">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <FileSearch className="size-4" />
+                  最近审计
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-0">
+                <AuditList logs={auditLogs} loading={auditQuery.isLoading} />
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-3">
@@ -390,7 +398,9 @@ export function DashboardPage() {
               <QuickLink to="/servers" icon={ServerIcon} label="服务器" />
               <QuickLink to="/monitor-groups" icon={FolderTree} label="分组" />
               <QuickLink to="/notify-groups" icon={BellRing} label="通知组" />
-              <QuickLink to="/audit-logs" icon={FileSearch} label="审计" />
+              {isAdmin && (
+                <QuickLink to="/audit-logs" icon={FileSearch} label="审计" />
+              )}
               <QuickLink to="/mcp" icon={Plug} label="MCP" />
               <QuickLink to="/certificates/managed" icon={ShieldCheck} label="证书" />
               <QuickLink to="/" icon={Activity} label="状态页" />

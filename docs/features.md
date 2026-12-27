@@ -105,7 +105,7 @@ FishOps 会为 Connect API 和 MCP tool 调用记录操作日志：
 - Connect API：统一挂载在 `/api/grpc`，覆盖公开读接口与 Admin 写接口。已登录 Admin 请求会记录 `actor_id` 与 `actor_email`。审计拦截器位于鉴权拦截器外层，因此被鉴权拒绝（401/403）的请求同样会留下审计记录。
 - MCP：覆盖所有 MCP tools，记录 tool 名、token 前缀、token 来源、资源类型、资源 ID（异步 SSH 任务工具优先记录 `job_id`）、成功/失败与耗时。`ssh_exec`、`ssh_exec_start` 等带命令的工具会把命令内容（截断至 500 字符）记录到 `metadata.command`，SSH 工具的 `resource_type` 为 `ssh`。
 - 敏感信息：不会记录 Authorization header、MCP token 明文、登录密码、MCP token 创建接口返回的一次性 secret、通知通道 secret 等完整请求/响应体。
-- 查询入口：Admin 可通过 Connect API `AuditLogService.ListAuditLogs` 或 Web 控制台「审计」页面查询日志，支持 `source`、`action`、`resource_type`、`resource_id`、`actor_email`、`token_prefix`、`success`、`start_time`、`end_time`、`page_size`、`page_token` 过滤与分页。
+- 查询入口：仅 Admin 可通过 Connect API `AuditLogService.ListAuditLogs` 或 Web 控制台「审计」页面查询日志，支持 `source`、`action`、`resource_type`、`resource_id`、`actor_email`、`token_prefix`、`success`、`start_time`、`end_time`、`page_size`、`page_token` 过滤与分页。其他角色调用返回 `permission_denied`，因为审计记录包含通过 SSH 执行的命令；总览页的「最近审计」同样只对 Admin 显示。
 
 `audit_logs` 字段：
 
@@ -1231,7 +1231,7 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 
 - 公开接口：`GET /ping`、`AuthService.Login`、`SettingsService.GetSettings`、`StatusService.GetStatusOverview`。
 - 需鉴权的接口：除上述公开 Connect procedure 外的所有 Connect API，包括 server / monitor / monitor group / notify group / MCP token 的读写操作、审计日志查询、SSH 远程执行、`SettingsService.UpdateSettings`、`AuthService.GetCurrentUser` 和 `AuthService.Logout`。
-- 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
+- 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`AuditLogService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
 - `KubernetesService` 例外于上述 admin 规则，改由 Kubernetes 权限阶梯判定：`admin` 与 `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色无权限。详见 [Kubernetes 多集群管理](./kubernetes-multi-cluster.md)。
 
 ## Kubernetes 多集群管理
