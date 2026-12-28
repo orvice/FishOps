@@ -9,6 +9,7 @@ import (
 	"github.com/orvice/FishOps/internal/certmanager"
 	"github.com/orvice/FishOps/internal/iphistory"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/store"
 )
 
@@ -51,6 +52,17 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, certmanager.ErrCloudflareTokenInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	// Registrar-side nameserver delegation. Local validation failures are client
+	// errors; remote failures are mapped to the code that describes the operator's
+	// next action (see registrarRemoteCode).
+	case errors.Is(err, store.ErrRegistrarAccountNameTaken):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, store.ErrInvalidRegistrarProvider), errors.Is(err, registrar.ErrAccountNameRequired), errors.Is(err, registrar.ErrAccountIDRequired), errors.Is(err, registrar.ErrCredentialsRequired), errors.Is(err, registrar.ErrInvalidDomain), errors.Is(err, registrar.ErrInvalidNameserver), errors.Is(err, registrar.ErrNameserverCount), errors.Is(err, registrar.ErrDuplicateNameserver), errors.Is(err, registrar.ErrConfirmationRequired):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, registrar.ErrConfirmationInvalid):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case isRegistrarRemote(err):
+		return connect.NewError(registrarRemoteCode(err), registrarRemoteMessage(err))
 	case errors.Is(err, iphistory.ErrTrackerNotFound), errors.Is(err, iphistory.ErrTrackerNotConfigured):
 		return connect.NewError(connect.CodeNotFound, errors.New("server ip tracker not found"))
 	case errors.Is(err, iphistory.ErrRefreshInProgress):
@@ -118,4 +130,51 @@ func classifyForLog(err error) string {
 	default:
 		return fmt.Sprintf("%T", err)
 	}
+}
+
+// isRegistrarRemote reports whether err is a classified registrar failure. The
+// check is separate from the code mapping so the mapping can be exhaustive over
+// the classification without an "unknown" arm that would silently fall through to
+// the generic internal error.
+func isRegistrarRemote(err error) bool {
+	_, ok := registrar.AsRemote(err)
+	return ok
+}
+
+// registrarRemoteCode maps a classified registrar failure onto a Connect code.
+//
+// The mapping is about the operator's next action, not about which layer failed:
+// a rejected API key is a client-side fix (unauthenticated), a missing scope or
+// allowlist is a permission the operator must change at the registrar, a missing
+// domain is not found, and anything that is the registrar's own fault or a
+// transport problem is unavailable so the console offers a retry instead of
+// reporting a FishOps bug.
+func registrarRemoteCode(err error) connect.Code {
+	remote, _ := registrar.AsRemote(err)
+	switch remote.Kind {
+	case registrar.FailureAuthentication:
+		return connect.CodeUnauthenticated
+	case registrar.FailurePermission:
+		return connect.CodePermissionDenied
+	case registrar.FailureNotFound:
+		return connect.CodeNotFound
+	case registrar.FailureRateLimited, registrar.FailureNetwork, registrar.FailureUpstream, registrar.FailureInvalidResponse:
+		return connect.CodeUnavailable
+	default:
+		// Unreachable for a value produced by this package's classifier; kept so a
+		// future kind cannot be reported as a 500 by accident.
+		return connect.CodeUnavailable
+	}
+}
+
+// registrarRemoteMessage returns the classified, secret-free sentence for a
+// registrar failure. It is the message the client sees, so it must never carry
+// registrar text: that text can echo a request id or account state, and the fixed
+// sentence plus the failure kind is enough for an operator to act.
+func registrarRemoteMessage(err error) error {
+	remote, ok := registrar.AsRemote(err)
+	if !ok {
+		return errors.New("registrar request failed")
+	}
+	return errors.New(remote.Error())
 }

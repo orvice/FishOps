@@ -31,6 +31,7 @@ import (
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/mcpserver"
 	"github.com/orvice/FishOps/internal/ophistory"
+	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/scheduler"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
 	"github.com/orvice/FishOps/internal/sshjob"
@@ -210,6 +211,7 @@ func main() {
 
 	var mongoStore *store.MongoStore
 	var certRuntime *bootstrap.CertificateRuntime
+	var registrarMgr *registrar.Manager
 	var ipHistoryRuntime *bootstrap.IPHistoryRuntime
 	var certRunnerCancel context.CancelFunc
 	var sshRunner *nlssh.Runner
@@ -301,6 +303,9 @@ func main() {
 				// The cluster-connection management surface. Admin-only, enforced
 				// both by the auth interceptor and by the domain manager.
 				connectapi.WithKubernetesClusterManager(k8sClusterManager),
+				// Registrar-side nameserver delegation. Admin-only, enforced by the
+				// auth interceptor and repeated in the manager's own calls.
+				connectapi.WithRegistrar(registrarMgr),
 				// The automation surface is wired only when it was enabled at
 				// startup. When it is absent every procedure answers
 				// failed_precondition rather than an empty policy list.
@@ -509,6 +514,11 @@ func main() {
 					grafanaAlertScanner = mongoStore
 				}
 				certRuntime = bootstrap.InitCertificates(mongoStore, corelog.FromContext(context.Background()))
+				// Registrar-side nameserver delegation. It is always wired: the
+				// feature has no deployment configuration of its own (the API keys
+				// live in MongoDB), so "not configured" would only ever mean "no
+				// account saved yet", which is what the empty list already says.
+				registrarMgr = bootstrap.InitRegistrar(mongoStore, corelog.FromContext(context.Background()))
 				ipHistoryRuntime, err = bootstrap.InitIPHistory(bootstrap.IPHistoryConfig{
 					Enabled:                  appCfg.IPHistory.Enabled,
 					RetentionDays:            appCfg.IPHistory.RetentionDays,

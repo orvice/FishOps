@@ -62,6 +62,29 @@ MongoDB collection：`certificate_access_tokens`。
 
 与 Monitor 探测得到的 **CertificateInfo**（证书快照）不同：DNSProviderAccount 管理的是签发所需的 DNS 凭据，而不是观测到的线上证书元数据。
 
+## RegistrarAccount
+
+**RegistrarAccount** 是注册商侧的 API 凭据配置，用于读取账户下的域名并修改域名的 Nameserver 委派。首版仅支持 `provider: porkbun`，凭据为 API Key + Secret API Key。
+
+要点：
+
+- 凭据保存在 MongoDB `registrar_accounts` collection；MongoDB 是权威来源。
+- 保存前调用 Porkbun `/ping` 校验；`scopes` 同时记录 `read` 与 `domains` 时标记 `nameserver_management_ready`，空 `scopes` 视为全权限 Key。
+- 读取接口只返回 `api_key_configured` / `secret_api_key_configured`；更新时空凭据表示保留已存值，只改名不触发校验。
+- 与 **DNSProviderAccount** 正交：后者是 ACME DNS-01 的 DNS 服务商凭据（Cloudflare），前者是注册局侧的委派管理凭据。
+
+## RegistrarNameserverChange
+
+**RegistrarNameserverChange** 是一次已评审待提交的 Nameserver 变更计划，是注册商侧唯一的写入授权载体。
+
+要点：
+
+- `Prepare` 只读取当前集合并保存计划（`previous_nameservers`、`desired_nameservers`、`no_change`、`expires_at`），不写注册商。
+- 计划 15 分钟过期、单次使用、绑定发起人邮箱；取消只作废计划，不联系注册商。
+- `Apply` 用计划中记录的 `desired_nameservers` 写入，而不是请求体中的值，因此被评审的差异与实际写入的差异必然一致。
+- 提交后必定回读，结论为 `APPLIED` / `APPLIED_READBACK_MISMATCH` / `APPLY_FAILED` / `READBACK_FAILED` / `UNCONFIRMED` / `NO_CHANGE`；只有 `APPLIED` 视为已核实。
+- Nameserver 是 **无序集合**：比较、去重与展示均按集合处理。
+
 ## ManagedCertificate
 
 **ManagedCertificate** 是 Admin 配置的 **期望证书**（desired config）：有序域名、CertificateIssuer、DNSProviderAccount、密钥类型、自动续期策略、NotifyGroup 与 Server 分配。它在同一 MongoDB 文档中原子维护 **active** 与 **previous** 两个 **CertificateVersion**，并关联 CertificateOperation 与通知节流状态。

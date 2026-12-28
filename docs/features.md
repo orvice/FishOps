@@ -294,6 +294,28 @@ Down > Critical > Warning > Unknown > Healthy
 
 详见 [CloudSigma 受控换 IP 与恢复](./cloudsigma-controlled-change.md)。
 
+## 注册商 Nameserver 委派管理
+
+**状态：** 已实现（Porkbun）
+
+在注册商侧读取域名与当前 Nameserver，并在人工确认差异后替换 Nameserver 集合。首版只支持 Porkbun，
+且只做委派，不管理 A、AAAA、CNAME 等解析记录。
+
+- 凭据：`RegistrarAccount` 保存 Porkbun API Key 与 Secret，保存前调用 `/ping` 校验；读取接口只返回
+  `api_key_configured` / `secret_api_key_configured` 布尔值，响应、日志与审计均不含明文。
+- 读取：列出账户下的域名（含到期时间与 API Access 状态），并按域名实时读取注册局侧的 Nameserver。
+  Nameserver 按集合处理，顺序不影响比较。
+- 写入：`Prepare` 只读取并保存计划（15 分钟过期），控制台展示域名、当前集合、目标集合与逐条新增/移除；
+  取消即作废计划且不访问注册商；`Apply` 原子消费计划后写入计划中记录的目标集合。
+- 核对：提交后必定重新读取。结论区分 `APPLIED`、`APPLIED_READBACK_MISMATCH`、`APPLY_FAILED`、
+  `READBACK_FAILED`、`UNCONFIRMED`、`NO_CHANGE`；只有 `APPLIED` 的 `verified` 为 true。
+- 校验：域名与 Nameserver 在服务端按主机名规则校验，集合限制 2–12 项；非法值在访问注册商前被拒绝。
+- 失败分类：凭据无效、权限不足、域名不存在、限流、网络、注册商错误、响应无法解析分别映射到不同的
+  Connect code，注册商原始 message 不透出。
+- 界面：`/registrar`（账户）与 `/registrar/domains`（域名与 Nameserver），仅 admin 可见，服务端独立强制。
+
+字段、状态机与测试覆盖见 [注册商 — 域名 Nameserver 委派管理](./registrar-nameservers.md)。
+
 ## Server 操作历史
 
 **状态：** 已实现

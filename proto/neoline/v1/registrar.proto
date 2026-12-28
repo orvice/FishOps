@@ -1,0 +1,274 @@
+syntax = "proto3";
+
+package neoline.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/orvice/FishOps/pkg/proto/neoline/v1;neolinev1";
+
+// RegistrarAccount stores the API credentials FishOps uses to read and change
+// nameserver delegation at a domain registrar.
+//
+// The secret is written once and never returned: read paths expose only
+// api_key_configured / secret_api_key_configured, exactly like DNSProviderAccount
+// does for its token. First version only accepts "porkbun".
+message RegistrarAccount {
+  string id = 1;
+  string name = 2;
+  // Registrar type. First version only accepts "porkbun".
+  string provider = 3;
+  // Account label reported by the registrar's credential check, when known.
+  // It identifies whose account the keys belong to without revealing them.
+  string account_label = 4;
+  // Key permissions reported by the registrar's credential check. An empty list
+  // means the registrar did not report scopes (typically a full-access key).
+  repeated string scopes = 5;
+  // True when an API key is stored; the key itself is never returned.
+  bool api_key_configured = 6;
+  // True when a secret API key is stored; the secret itself is never returned.
+  bool secret_api_key_configured = 7;
+  google.protobuf.Timestamp credentials_verified_at = 8;
+  // Whether the last credential check found the permissions this feature needs
+  // (read plus domains). It is advisory: the check runs only when credentials
+  // are saved, and a key can be re-scoped at the registrar at any time.
+  bool nameserver_management_ready = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}
+
+message ListRegistrarAccountsRequest {
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListRegistrarAccountsResponse {
+  repeated RegistrarAccount accounts = 1;
+  string next_page_token = 2;
+}
+
+message CreateRegistrarAccountRequest {
+  RegistrarAccount account = 1;
+  // Porkbun API key. Required on create and verified before persistence.
+  string api_key = 2;
+  // Porkbun secret API key. Required on create and verified before persistence.
+  string secret_api_key = 3;
+}
+
+message CreateRegistrarAccountResponse {
+  RegistrarAccount account = 1;
+  // Advisory messages from the credential check, for example a key whose scopes
+  // cannot change nameservers.
+  repeated string warnings = 2;
+}
+
+message GetRegistrarAccountRequest {
+  string registrar_account_id = 1;
+}
+
+message GetRegistrarAccountResponse {
+  RegistrarAccount account = 1;
+}
+
+message UpdateRegistrarAccountRequest {
+  string registrar_account_id = 1;
+  RegistrarAccount account = 2;
+  // New API key. Empty keeps the stored value; when either credential field is
+  // non-empty the pair is verified before the stored secret is replaced.
+  string api_key = 3;
+  // New secret API key. Empty keeps the stored value.
+  string secret_api_key = 4;
+}
+
+message UpdateRegistrarAccountResponse {
+  RegistrarAccount account = 1;
+  repeated string warnings = 2;
+}
+
+message DeleteRegistrarAccountRequest {
+  string registrar_account_id = 1;
+}
+
+message DeleteRegistrarAccountResponse {}
+
+// RegistrarDomain is one domain as the registrar reports it. It carries no
+// nameservers: those are read live per domain, because the registry is the only
+// authority on delegation and a cached copy would be a stale answer.
+message RegistrarDomain {
+  string domain = 1;
+  // Registrar status, for example ACTIVE.
+  string status = 2;
+  string tld = 3;
+  google.protobuf.Timestamp expire_date = 4;
+  bool auto_renew = 5;
+  // Whether the registrar allows API access for this domain. When false the
+  // nameserver endpoints refuse the domain, so the console disables editing
+  // instead of offering a write that cannot succeed.
+  bool api_access = 6;
+  // True when the domain is registered elsewhere and only hosted here.
+  bool not_local = 7;
+}
+
+message ListRegistrarDomainsRequest {
+  string registrar_account_id = 1;
+  // Case-insensitive substring filter on the domain name.
+  string search = 2;
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListRegistrarDomainsResponse {
+  repeated RegistrarDomain domains = 1;
+  string next_page_token = 2;
+  // Total domains in the account before the search filter.
+  uint32 total = 3;
+}
+
+message GetRegistrarDomainNameserversRequest {
+  string registrar_account_id = 1;
+  string domain = 2;
+}
+
+message GetRegistrarDomainNameserversResponse {
+  string domain = 1;
+  // Nameservers as the registry reports them. The order carries no meaning.
+  repeated string nameservers = 2;
+  // Advisory messages from the registrar, for example that the domain is not
+  // delegated to the registrar's own nameservers.
+  repeated string warnings = 3;
+  google.protobuf.Timestamp read_at = 4;
+}
+
+// PrepareRegistrarNameserverChangeRequest validates a desired nameserver set and
+// reads the current one. It never writes: the response is a plan a human must
+// confirm.
+message PrepareRegistrarNameserverChangeRequest {
+  string registrar_account_id = 1;
+  string domain = 2;
+  repeated string nameservers = 3;
+}
+
+// RegistrarNameserverChangePlan is the reviewed difference between the current
+// and desired nameserver sets. Confirming it is a separate call, so nothing is
+// written until a human has seen this exact diff.
+message RegistrarNameserverChangePlan {
+  // Single-use approval bound to the account, domain, both sets and the person
+  // who prepared it.
+  string confirmation_id = 1;
+  string registrar_account_id = 2;
+  string domain = 3;
+  // Current set read from the registry while preparing.
+  repeated string current_nameservers = 4;
+  // Desired set after normalization, sorted for display.
+  repeated string desired_nameservers = 5;
+  // Nameservers the change adds.
+  repeated string added = 6;
+  // Nameservers the change removes.
+  repeated string removed = 7;
+  // Advisory messages, for example a single nameserver or a domain that is not
+  // delegated to the registrar.
+  repeated string warnings = 8;
+  // True when the desired set already equals the current one. Submitting such a
+  // plan is refused rather than reported as a successful write.
+  bool no_change = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp expires_at = 11;
+}
+
+message PrepareRegistrarNameserverChangeResponse {
+  RegistrarNameserverChangePlan plan = 1;
+}
+
+// RegistrarNameserverChangeOutcome is the conclusion of one confirmed write. The
+// values are deliberately distinct: "the registrar accepted the call" is not the
+// same claim as "the registry now reports the new set".
+enum RegistrarNameserverChangeOutcome {
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_UNSPECIFIED = 0;
+  // The write was accepted and the re-read matches the desired set.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_APPLIED = 1;
+  // The write was accepted but the re-read reports a different set.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_APPLIED_READBACK_MISMATCH = 2;
+  // The registrar rejected the write; nothing changed.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_APPLY_FAILED = 3;
+  // The write was accepted but the re-read failed, so the final state is unknown.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_READBACK_FAILED = 4;
+  // The write reported an error that may or may not have been applied, and the
+  // re-read did not settle it.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_UNCONFIRMED = 5;
+  // The desired set already matched the registry, so nothing was submitted.
+  REGISTRAR_NAMESERVER_CHANGE_OUTCOME_NO_CHANGE = 6;
+}
+
+// RegistrarFailureKind classifies why a registrar call failed. It exists so the
+// console can tell a credential problem from a permission problem from a network
+// problem without parsing registrar text.
+enum RegistrarFailureKind {
+  REGISTRAR_FAILURE_KIND_UNSPECIFIED = 0;
+  // The API key or secret was rejected.
+  REGISTRAR_FAILURE_KIND_AUTHENTICATION = 1;
+  // The credentials are valid but not allowed to do this: missing scope, IP or
+  // domain allowlist, or API access disabled for the domain.
+  REGISTRAR_FAILURE_KIND_PERMISSION = 2;
+  // The domain is not in this account.
+  REGISTRAR_FAILURE_KIND_NOT_FOUND = 3;
+  // The registrar rate limit was reached.
+  REGISTRAR_FAILURE_KIND_RATE_LIMITED = 4;
+  // The request could not reach the registrar, or timed out.
+  REGISTRAR_FAILURE_KIND_NETWORK = 5;
+  // The registrar answered with an error of its own.
+  REGISTRAR_FAILURE_KIND_UPSTREAM = 6;
+  // The registrar answered with something that could not be read.
+  REGISTRAR_FAILURE_KIND_INVALID_RESPONSE = 7;
+}
+
+message ApplyRegistrarNameserverChangeRequest {
+  string confirmation_id = 1;
+}
+
+message ApplyRegistrarNameserverChangeResponse {
+  RegistrarNameserverChangeOutcome outcome = 1;
+  string domain = 2;
+  repeated string submitted_nameservers = 3;
+  // Current set read while preparing, repeated here so the result is readable on
+  // its own.
+  repeated string previous_nameservers = 4;
+  // Set read back after the write. Empty when the re-read did not happen.
+  repeated string readback_nameservers = 5;
+  // Advisory messages from the registrar, passed through verbatim.
+  repeated string warnings = 6;
+  RegistrarFailureKind failure_kind = 7;
+  // Fixed, secret-free explanation of the failure.
+  string failure_message = 8;
+  google.protobuf.Timestamp applied_at = 9;
+  // True only when outcome is APPLIED.
+  bool verified = 10;
+}
+
+message CancelRegistrarNameserverChangeRequest {
+  string confirmation_id = 1;
+}
+
+message CancelRegistrarNameserverChangeResponse {
+  bool cancelled = 1;
+}
+
+// RegistrarService manages registrar-side nameserver delegation.
+//
+// It is a delegation surface only: A, AAAA, CNAME and every other record type are
+// out of scope. All methods require the admin role.
+service RegistrarService {
+  rpc ListRegistrarAccounts(ListRegistrarAccountsRequest) returns (ListRegistrarAccountsResponse) {}
+  rpc CreateRegistrarAccount(CreateRegistrarAccountRequest) returns (CreateRegistrarAccountResponse) {}
+  rpc GetRegistrarAccount(GetRegistrarAccountRequest) returns (GetRegistrarAccountResponse) {}
+  rpc UpdateRegistrarAccount(UpdateRegistrarAccountRequest) returns (UpdateRegistrarAccountResponse) {}
+  rpc DeleteRegistrarAccount(DeleteRegistrarAccountRequest) returns (DeleteRegistrarAccountResponse) {}
+
+  rpc ListRegistrarDomains(ListRegistrarDomainsRequest) returns (ListRegistrarDomainsResponse) {}
+  rpc GetRegistrarDomainNameservers(GetRegistrarDomainNameserversRequest) returns (GetRegistrarDomainNameserversResponse) {}
+
+  // Prepare reads the current set and returns the diff. It writes nothing.
+  rpc PrepareRegistrarNameserverChange(PrepareRegistrarNameserverChangeRequest) returns (PrepareRegistrarNameserverChangeResponse) {}
+  // Cancel voids a prepared plan without contacting the registrar.
+  rpc CancelRegistrarNameserverChange(CancelRegistrarNameserverChangeRequest) returns (CancelRegistrarNameserverChangeResponse) {}
+  // Apply consumes a plan, writes the set, and re-reads it to verify.
+  rpc ApplyRegistrarNameserverChange(ApplyRegistrarNameserverChangeRequest) returns (ApplyRegistrarNameserverChangeResponse) {}
+}
