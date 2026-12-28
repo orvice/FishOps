@@ -57,6 +57,10 @@
 | 双版本回滚 | active/previous 单文档模型 |
 | NotifyGroup 证书事件 | 与 Monitor 告警通道复用、payload 独立 |
 | 过期 active 仍可 Server 下载 | 标记 `Expired`，灾难恢复场景 |
+| 注册商侧 Nameserver 委派 | `RegistrarService`（Porkbun）只管理 NS 委派，见 [注册商 — 域名 Nameserver 委派管理](./registrar-nameservers.md) |
+
+**注册商侧 Nameserver 委派与证书管理无关**：它不改 A/AAAA/CNAME 记录，不与 ManagedCertificate 的
+DNS-01 校验联动，也不改变 DNSProviderAccount 的 Cloudflare-only 范围。
 
 ## 参考
 

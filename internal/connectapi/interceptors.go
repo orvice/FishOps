@@ -174,7 +174,7 @@ func requiresAdmin(procedure string) bool {
 		return false
 	}
 	switch service {
-	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "AuditLogService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService":
+	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "AuditLogService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService", "RegistrarService":
 		return true
 	// Kubernetes cluster connection management decides which clusters exist at
 	// all, so it is strictly admin-only. It is a separate service from
@@ -405,6 +405,16 @@ func auditAction(procedure string) string {
 		return "pause"
 	case method == "PreflightIPRotation":
 		return "preflight"
+	// Registrar nameserver delegation. Preparing a change is a read plus a stored
+	// plan, so it is filed as a preflight; applying it is the act that changes the
+	// registry, so it is an execute; cancelling only voids a plan that was never
+	// sent, so it gets its own action rather than looking like a delete.
+	case method == "PrepareRegistrarNameserverChange":
+		return "preflight"
+	case method == "ApplyRegistrarNameserverChange":
+		return "execute"
+	case method == "CancelRegistrarNameserverChange":
+		return "cancel"
 	case method == "UpsertIPRotationConfig", method == "SetIPRotationCurrentIP":
 		return "configure"
 	case method == "ExportConfig":
@@ -454,6 +464,8 @@ func auditResourceType(procedure string) string {
 		return "notify_group"
 	case "DNSProviderAccountService":
 		return "dns_provider_account"
+	case "RegistrarService":
+		return "registrar"
 	case "CertificateIssuerService":
 		return "certificate_issuer"
 	case "ManagedCertificateService":
@@ -506,6 +518,10 @@ func auditResourceID(msg any) string {
 	// those audit rows lose their resource_id.
 	type mcpTokenID interface{ GetMcpTokenId() string }
 	type operationID interface{ GetOperationId() string }
+	// Registrar requests identify their target two ways: a plan id when applying
+	// or cancelling, and an account id (plus a domain in metadata) when reading.
+	type registrarConfirmationID interface{ GetConfirmationId() string }
+	type registrarAccountID interface{ GetRegistrarAccountId() string }
 
 	if m, ok := msg.(monitorID); ok && m.GetMonitorId() != "" {
 		return m.GetMonitorId()
@@ -538,6 +554,12 @@ func auditResourceID(msg any) string {
 	}
 	if m, ok := msg.(managedCertificateID); ok && m.GetManagedCertificateId() != "" {
 		return m.GetManagedCertificateId()
+	}
+	if m, ok := msg.(registrarConfirmationID); ok && m.GetConfirmationId() != "" {
+		return m.GetConfirmationId()
+	}
+	if m, ok := msg.(registrarAccountID); ok && m.GetRegistrarAccountId() != "" {
+		return m.GetRegistrarAccountId()
 	}
 	if m, ok := msg.(tokenID); ok && m.GetTokenId() != "" {
 		return m.GetTokenId()

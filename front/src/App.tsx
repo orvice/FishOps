@@ -22,6 +22,8 @@ import { AuditLogsPage } from "./pages/audit-logs"
 import { KubernetesPage } from "./pages/kubernetes"
 import { KubernetesDetailPage } from "./pages/kubernetes-detail"
 import { KubernetesClustersPage } from "./pages/kubernetes-clusters"
+import { RegistrarAccountsPage } from "./pages/registrar-accounts"
+import { RegistrarDomainsPage } from "./pages/registrar-domains"
 
 function LoadingScreen() {
   return (
@@ -134,6 +136,25 @@ export function App() {
           element={
             <RequireAuth>
               <DNSProviderAccountsPage />
+            </RequireAuth>
+          }
+        />
+        {/* Registrar-side nameserver delegation. The accounts page holds the API
+            keys; the domains page reads and edits one domain's nameserver set.
+            Both are admin-only, and the server enforces that independently. */}
+        <Route
+          path="/registrar"
+          element={
+            <RequireAuth>
+              <RegistrarAccountsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/registrar/domains"
+          element={
+            <RequireAuth>
+              <RegistrarDomainsPage />
             </RequireAuth>
           }
         />
