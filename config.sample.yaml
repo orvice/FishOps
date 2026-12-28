@@ -79,6 +79,14 @@ redis:
 #       expected_public_ipv4: "198.51.100.24"  # 可选，用于检测静默改号
 #       enabled: true                       # 仅显式 true 时生效
 #
+# 受控换 IP（可选，默认关闭）在上面的单个绑定下增加 change 段启用。它会让
+# 实例停机，启用前先读 docs/cloudsigma-controlled-change.md 的上线前核实：
+#       change:
+#         enabled: true
+#         ddns_hostname: "ph1.example.com"               # 可选，换后须解析到新地址
+#         tls_endpoint: "ph1.example.com:443"            # 可选，直连新地址验证证书
+#         verify_https_url: "https://ph1.example.com/healthz"  # 可选，业务须返回 2xx
+#
 # cloudsigma:
 #   bindings_path: "/etc/fishops/cloudsigma-bindings.yaml"
 #   timeout_seconds: 15                     # 单次上游请求超时，默认 15

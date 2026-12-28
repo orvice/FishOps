@@ -322,6 +322,18 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - 以 `(source, operation_id)` 标识；`operation_id` 只在同一来源内唯一。
 - `outcome` 是跨模块的统一状态，仅供筛选和展示；`raw_status` 是模块自己的状态，以它为准。
 
+## CloudSigmaChange
+
+**CloudSigmaChange** 是一次 CloudSigma 实例的受控换 IP：从人工授权、停机、可选的网卡修改、开机到逐项验证的完整记录，存于 `cloudsigma_changes`。
+
+要点：
+
+- 与 **IPRotationOperation** 无关：后者是一次 HTTP POST，前者是带停机的多步流程。一台 Server 只能启用其中一种。
+- `phase` 是走到哪一步，`status` 是整体状态，二者正交：`needs_attention` 时仍停在某个 `phase` 并继续观察。
+- 地址结果（`address_outcome`）与业务检查分开判断：地址变了不代表业务恢复，地址没变也不代表业务恢复。
+- 占用的单位是**实例**（区域 + UUID），不是 Server。
+- **维护窗口**（`authorized_until`）限制关机和修改地址，不限制开机。
+
 ## 相关架构决策
 
 见 [docs/adr/](./docs/adr/)：
@@ -336,3 +348,4 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - [ADR-0008：Kubernetes 凭据只在部署环境按集群隔离](./docs/adr/0008-kubernetes-credentials-deployment-only.md) — **已被 ADR-0010 替代**；「按集群隔离、无隐式回退」要求仍然有效
 - [ADR-0009：IP 轮换自动化的解耦消费、授权与审批分离、发前重查与 MCP 零绕过](./docs/adr/0009-ip-rotation-automation-policy.md)
 - [ADR-0010：Kubernetes 集群连接改由 Web 控制台管理并存于 MongoDB](./docs/adr/0010-kubernetes-clusters-console-mongodb.md)
+- [ADR-0011：CloudSigma 换 IP 逐步落库，恢复开机优先于变更](./docs/adr/0011-cloudsigma-change-step-by-step.md)

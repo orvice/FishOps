@@ -27,6 +27,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 - [自动化策略与审批 — 领域模型、存储、引擎与入口边界](./ip-rotation-automation-policy.md) — 四模式策略（默认关闭）、告警白名单匹配（空规则 fail-closed）、显式自动授权与配置版本绑定、单机/全局暂停、审批单状态机、`(server_id, episode_id)` 周期去重、脱敏决策审计、MongoDB 集合与索引、`IPRotationPolicyService` 全部 18 个 RPC 与 D5 权限矩阵、与 Webhook 解耦的异步消费管道、统一护栏管道与预演、发前二次重查（TOCTOU）、MCP 只读投影与零绕过、运行时装配与优雅停机、回滚
 - [Kubernetes 多集群管理](./kubernetes-multi-cluster.md) — 集群连接由 Web 控制台管理并存于 MongoDB（三种互斥认证方式、`optional bool` TLS presence、`api_server` 可更新、热生效）、每集群独立凭据隔离、控制台/MCP 共享权限、`KubernetesClusterService` 与 `KubernetesService` 的权限分离、10 类资源只读查询、Workload→Pod 关联、关联 Events、Pod 当前/上次容器日志、注解过滤、临时修改与 `resource_version` 乐观并发、回读与手动恢复审计、控制台只读集群浏览器与防串集群切换、控制台写确认流与逐行路由 diff、集群连接管理界面、审计/MCP 页联动、最小权限 RBAC 示例、MCP JSON-RPC 调用示例、操作者真实环境验收步骤与验收追踪矩阵
 - [CloudSigma Clark 只读接入与 PH1 预检](./cloudsigma-readonly-preflight.md) — 受保护凭据引用、Clark 区域与只读端点白名单、D4 预检口径、受控本地绑定配置、仅管理员 Admin API 与 3 个只读 MCP 工具、回滚说明
+- [CloudSigma 受控换 IP 与恢复](./cloudsigma-controlled-change.md) — 停机、改网卡、开机、逐项验证的执行过程，不能发起的原因、故障处理、停用与回滚、上线前核实清单
 - [领域术语（CONTEXT.md）](../CONTEXT.md) — ManagedCertificate、CertificateVersion 等 glossary
 - [架构决策记录（ADR）](./adr/) — 明文 Secret、双版本模型、Server token、reconciler、IP 轮换槽位与不明结果、IP 轮换不在 MongoDB 保存授权材料、IP 轮换的至多一次执行与预检确认、Kubernetes 凭据只在部署环境按集群隔离（已被 ADR-0010 替代）、IP 轮换自动化的解耦消费与授权审批分离、Kubernetes 集群连接改由 Web 控制台管理并存于 MongoDB
 
@@ -58,6 +59,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 - 管理控制台 Kubernetes 写操作：Deployment/StatefulSet/DaemonSet 与现有 Ingress 的临时修改经「目标 + before→after 差异」确认弹窗后提交，携带 `resource_version`；提交后区分「API 已受理」与「回读的当前状态」（Workload 副本进度与 rollout、Ingress 已保存路由）；并发冲突提示「资源已被其他操作修改」并只提供重新加载；审计页展开 K8s metadata 与前后值供手动恢复，MCP 页列出 9 个 `k8s_*` 工具并管理 Token 的 `k8s_permission` / `allowed_clusters`
 - MCP Kubernetes 工具：`k8s_list_clusters`、`k8s_list_resources`、`k8s_get_resource`、`k8s_list_events`、`k8s_get_pod_logs`、`k8s_update_workload_image`、`k8s_scale_workload`、`k8s_restart_workload`、`k8s_update_ingress`（Token 需显式授予 `k8s_permission` 与 `allowed_clusters`；历史 Token 与静态 `MCP_AUTH_TOKEN` 默认 `none`）
 - CloudSigma 只读预检（admin 专用，可选）：`/api/admin/cloudsigma` 下 3 个只读端点（服务器脱敏详情、IP 与订阅信息、PH1 换 IP 预检）与 3 个只读 MCP 工具；仅查询受控本地绑定文件声明的实例，默认关闭，不执行任何云端写入
+- CloudSigma 受控换 IP（admin 专用，可选）：在维护窗口内为绑定实例重新分配动态地址或切换到已持有的静态地址；逐步落库，结果不明不重发，不强制断电；默认关闭，需在绑定文件中逐台启用
 - AuditLogService：按来源、动作、资源、调用方、结果与时间范围查询操作审计日志
 - DataService：Admin 专用的监控配置导入导出（单个 JSON 文件，支持 `MERGE` / `UPSERT` 与 `dry_run` 预检）
 - Grafana 告警接收：`POST /api/webhooks/grafana` 接收 Grafana Unified Alerting 生命周期事件，独立 Bearer Token（可选强制 HMAC-SHA256 签名与时间戳窗）、Redis 限流与防重放、MongoDB 幂等去重落库；**只接收，不触发换 IP、不调用 Provider**
