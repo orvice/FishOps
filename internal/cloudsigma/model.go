@@ -31,6 +31,31 @@ type IPv4Conf struct {
 	IP   string `json:"ip,omitempty"`
 }
 
+// UnmarshalJSON accepts both shapes CloudSigma documents for the address: the
+// plain string used in requests and the related-object link used in responses.
+func (c *IPv4Conf) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Conf string          `json:"conf"`
+		IP   json.RawMessage `json:"ip"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*c = IPv4Conf{Conf: wire.Conf}
+	if len(wire.IP) == 0 || string(wire.IP) == "null" {
+		return nil
+	}
+	if wire.IP[0] == '{' {
+		var link Link
+		if err := json.Unmarshal(wire.IP, &link); err != nil {
+			return err
+		}
+		c.IP = strings.TrimSpace(link.UUID)
+		return nil
+	}
+	return json.Unmarshal(wire.IP, &c.IP)
+}
+
 // NICRuntime is the runtime block of a NIC on a running server. The public
 // address actually in use is IPV4.UUID.
 type NICRuntime struct {
