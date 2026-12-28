@@ -13,6 +13,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 - [监控配置](./monitoring-configuration.md) — MongoDB 中 Server、TCP、URL、TLS Port、SNI 和证书状态的配置模型
 - [Grafana 告警 Webhook 接收与只读查询](./grafana-webhook-receiver.md) — 事件契约、可信 Server 映射、只读 Admin RPC / MCP、集合与索引、安全默认值、故障恢复与回滚
 - [证书管理 — DNS 账户](./certificate-management-dns-accounts.md) — Cloudflare DNSProviderAccount 配置、权限与传播超时
+- [注册商 — 域名 Nameserver 委派管理](./registrar-nameservers.md) — Porkbun 账户凭据、域名与 Nameserver 读取、准备/确认/提交/回读四步写入、六种结论与失败分类
 - [证书管理 — ACME Issuer](./certificate-management-issuers.md) — CertificateIssuer preset、EAB、ToS 与注册状态
 - [证书管理 — 托管证书](./certificate-management-managed-certificates.md) — ManagedCertificate desired config、领域区别与 Pending Issue
 - [证书管理 — 访问 Token 与 Server 分配](./certificate-management-access-tokens.md) — CertificateAccessToken 与 Server 授权
@@ -47,6 +48,7 @@ FishOps 是一个基于 Go 和 Butterfly 应用框架构建的服务器监控服
 - MonitorGroupService：Monitor Group 管理（含分组级告警策略，引用通知组派发）
 - NotifyGroupService：可复用的 webhook / Telegram / Discord / Mastodon 通知组
 - DNSProviderAccountService：Cloudflare DNS-01 账户管理（admin 专用；Token 验证后保存，读取接口脱敏）
+- RegistrarService：注册商侧域名 Nameserver 委派管理（admin 专用，Porkbun）。账户凭据校验后保存且读取脱敏；域名列表与 Nameserver 实时读取；修改走「准备（只读）→ 控制台展示新旧差异 → 取消不写入 → 确认提交 → 回读核对」四步，回读结果区分已生效、回读不一致、提交失败、回读失败、未确认与无需变更；不涉及 A/AAAA/CNAME 等记录
 - CertificateIssuerService：ACME Issuer 管理（admin 专用；异步注册、ToS 同意、Secret 脱敏）
 - ManagedCertificateService：托管证书 desired config CRUD（admin 专用；创建后自动 Pending Issue；读取脱敏）
 - CertificateAccessTokenService：按 Server 创建、列出、删除证书分发 token（admin 专用；明文 secret 仅创建时返回一次）
