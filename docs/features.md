@@ -251,7 +251,7 @@ Down > Critical > Warning > Unknown > Healthy
 - **运行时装配**（`cmd/server/main.go`、`config.sample.yaml`）：启动补齐 `EnsureIPRotationPolicyCursorIndexes`；用晚绑定 `AutomationGuardSlot` 把 T2 的发前重查注入执行器（未填充前 fail-closed）；用晚绑定 `WakeupSinkSlot` 给 Grafana 接收端挂非阻塞唤醒信号（永不返回错误、未填充为 no-op）；新增 `ip_rotation_policy.disabled` 开关（关闭时 Connect 全部 `failed_precondition`、MCP 不注册、不启消费器）；停机顺序为**先停消费器 → 再等执行器在途 POST → 最后关 MongoDB**
 - **`DataService` 回归**：导出文档 schema 无任何策略/授权/暂停/审批字段（递归字段名断言），携带自动化键的导入文档不会被静默接受
 
-详见 [自动化策略与审批 — 领域模型、存储与契约](./ip-rotation-automation-policy.md)。
+详见 [自动化策略与审批 — 领域模型、存储与契约](./ip-rotation-automation-policy.md)。从 TW1 旧自动化切换过来的步骤见 [TW1 切换手册](./tw1-automation-cutover.md)，目前只做过演练。
 
 ## CloudSigma Clark 只读接入与 PH1 预检
 
