@@ -4,6 +4,9 @@
 白名单、PH1 换 IP 前置预检、受控本地实例绑定配置、仅管理员可用的只读 Admin API 与
 三个只读 MCP 工具。
 
+本文描述的客户端、Admin API 和 MCP 工具始终只读。需要实际换 IP 时，使用另一套默认关闭的流程，见
+[CloudSigma 受控换 IP 与恢复](./cloudsigma-controlled-change.md)。
+
 关联规格：`ZOO-14`（本能力）、`ZOO-11`（V1 换 IP 契约，本文档不改动它）。
 
 ## 1. 目标与功能边界
@@ -86,6 +89,9 @@ FISHOPS_CLOUDSIGMA_CLARK_PROD_PASSWORD=<API 密码>
 后两个是**有条件按需只读**端点。归属证明（`OwnedResources`）只能由目标实例自身的
 服务器详情与 IP 清单推导，字段不导出，无法从请求参数构造。跨实例或未声明的资源在
 **发出请求前**即被本地拒绝。
+
+受控换 IP 还会读取**目标地址**的订阅。这个订阅 ID 同样只取自账号自己的 IP 清单中该地址的条目，
+不接受调用方传入。
 
 若 Clark 不支持某按需端点（405/501）或对已归属资源返回 404，客户端返回
 **不可确认**状态（`ErrUnsupportedEndpoint` / `ErrUnconfirmed`），上层标记为
@@ -210,6 +216,7 @@ bindings:
     credential_ref: "clark-prod"                      # 对应 FISHOPS_CLOUDSIGMA_CLARK_PROD_*
     expected_public_ipv4: "198.51.100.24"             # 可选，用于检测静默改号
     enabled: true                                     # 仅显式 true 时生效
+    # change: 受控换 IP 的设置，省略即只读，见 cloudsigma-controlled-change.md
 ```
 
 > 以上为**虚构示例**。`198.51.100.0/24` 属 RFC 5737 文档地址段，请勿写入真实凭据

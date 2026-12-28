@@ -1,11 +1,14 @@
-// Package cloudsigma implements a strictly read-only CloudSigma Clark (crk)
-// client for the FishOps PH1 IP-rotation preflight.
+// Package cloudsigma implements the CloudSigma Clark (crk) client for the FishOps
+// PH1 IP-rotation preflight, and the few writes a controlled address change needs.
+//
+// Client is strictly read-only. Every write lives in ChangeTarget (writer.go),
+// behind its own transport allow-list; package change decides when one is sent.
 //
 // # Safety boundaries
 //
-// The package is built so that a programming or configuration mistake cannot
-// reach a CloudSigma write endpoint, cannot leak a credential, and cannot keep
-// a raw upstream response:
+// Client is built so that a programming or configuration mistake cannot reach a
+// CloudSigma write endpoint, cannot leak a credential, and cannot keep a raw
+// upstream response:
 //
 //   - A binding carries only a named credential_ref. The credential itself is
 //     resolved at request time from a protected source (environment variables
@@ -25,8 +28,7 @@
 //     locally, and an endpoint the region does not serve yields
 //     ErrUnsupportedEndpoint instead of a broader scan.
 //
-// The package performs no writes, never infers an IP assignment mode from
-// inside a guest, and does not implement the preflight conclusion machine.
+// The package never infers an IP assignment mode from inside a guest.
 // Package cloudsigmatest provides the loopback httptest double used by the
 // tests here and by later preflight stages.
 package cloudsigma

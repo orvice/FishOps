@@ -472,15 +472,17 @@ func (f Fixture) driveAttachments() []any {
 }
 
 // ipv4Conf returns the bound instance's public IPv4 configuration, honoring
-// BoundIPv4Conf. A static configuration carries the bound address, because
-// CloudSigma requires the ip field for "static"; "dhcp" and "manual" carry none.
+// BoundIPv4Conf. A static configuration carries the bound address as a link, the
+// shape CloudSigma uses in responses; "dhcp" and "manual" carry none.
 func (f Fixture) ipv4Conf() map[string]any {
 	conf := f.BoundIPv4Conf
 	if conf == "" {
 		conf = "dhcp"
 	}
 	if conf == "static" {
-		return map[string]any{"conf": "static", "ip": f.DynamicIP}
+		return map[string]any{"conf": "static", "ip": map[string]any{
+			"uuid": f.DynamicIP, "resource_uri": "/api/2.0/ips/" + f.DynamicIP + "/",
+		}}
 	}
 	return map[string]any{"conf": conf, "ip": nil}
 }
