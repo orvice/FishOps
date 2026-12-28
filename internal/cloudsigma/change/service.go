@@ -21,9 +21,9 @@ type Store interface {
 	GetCloudSigmaChange(ctx context.Context, serverID, id string) (Operation, error)
 	FindCloudSigmaChangeByKey(ctx context.Context, serverID, key string) (Operation, error)
 	FindCloudSigmaChangeInFlight(ctx context.Context, region cloudsigma.Region, instanceUUID string) (Operation, error)
-	ListCloudSigmaChanges(ctx context.Context, serverID string, pageSize int, pageToken string) ([]Operation, string, error)
+	ListCloudSigmaChanges(ctx context.Context, serverID string, limit int64, pageToken string) ([]Operation, string, error)
 	// ListDueCloudSigmaChanges returns in-flight changes whose NextRunAt has come.
-	ListDueCloudSigmaChanges(ctx context.Context, now time.Time, limit int) ([]Operation, error)
+	ListDueCloudSigmaChanges(ctx context.Context, now time.Time, limit int64) ([]Operation, error)
 	// UpdateCloudSigmaChange replaces the stored change if it still has op.Version,
 	// storing it with the next version, and returns ErrStale otherwise.
 	UpdateCloudSigmaChange(ctx context.Context, op Operation) error
@@ -121,8 +121,8 @@ func (s *Service) Get(ctx context.Context, serverID, id string) (Operation, erro
 }
 
 // List returns a server's changes, newest first.
-func (s *Service) List(ctx context.Context, serverID string, pageSize int, pageToken string) ([]Operation, string, error) {
-	return s.store.ListCloudSigmaChanges(ctx, serverID, pageSize, pageToken)
+func (s *Service) List(ctx context.Context, serverID string, limit int64, pageToken string) ([]Operation, string, error) {
+	return s.store.ListCloudSigmaChanges(ctx, serverID, limit, pageToken)
 }
 
 // Run carries out due changes until ctx ends. A request already being sent is

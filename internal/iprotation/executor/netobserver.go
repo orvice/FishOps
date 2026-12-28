@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,9 @@ type NetObserver struct {
 	// destinations. Production must keep it false to block SSRF to internal
 	// networks or cloud metadata endpoints; tests/local simulators may enable it.
 	AllowPrivateDestinations bool
+	// RootCAs overrides the trusted roots of CheckTLS in tests; nil uses the
+	// system's.
+	RootCAs *x509.CertPool
 }
 
 const (
@@ -72,6 +76,23 @@ func (o NetObserver) ResolveIPv4(ctx context.Context, hostname string) ([]netip.
 		return nil, fmt.Errorf("observer: no IPv4 answer for %s", hostname)
 	}
 	return out, nil
+}
+
+// CheckTLS connects straight to address and verifies the certificate it presents
+// for serverName. Not going through DNS is what separates "the instance serves the
+// right certificate" from "the name already points at it".
+func (o NetObserver) CheckTLS(ctx context.Context, address netip.AddrPort, serverName string) error {
+	ctx, cancel := context.WithTimeout(ctx, o.timeout())
+	defer cancel()
+	dialer := tls.Dialer{
+		NetDialer: &net.Dialer{Control: iprotation.DialGuardControl(o.AllowPrivateDestinations)},
+		Config:    &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, RootCAs: o.RootCAs},
+	}
+	conn, err := dialer.DialContext(ctx, "tcp", address.String())
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }
 
 // CheckHTTPS fetches rawURL over HTTPS and returns nil only when the TLS

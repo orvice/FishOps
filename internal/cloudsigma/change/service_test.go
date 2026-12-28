@@ -89,11 +89,11 @@ func (m *memoryStore) FindCloudSigmaChangeInFlight(_ context.Context, _ cloudsig
 	return m.find(func(op Operation) bool { return op.InstanceUUID == instance && op.Status.InFlight() })
 }
 
-func (m *memoryStore) ListCloudSigmaChanges(context.Context, string, int, string) ([]Operation, string, error) {
+func (m *memoryStore) ListCloudSigmaChanges(context.Context, string, int64, string) ([]Operation, string, error) {
 	return nil, "", nil
 }
 
-func (m *memoryStore) ListDueCloudSigmaChanges(_ context.Context, now time.Time, _ int) ([]Operation, error) {
+func (m *memoryStore) ListDueCloudSigmaChanges(_ context.Context, now time.Time, _ int64) ([]Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var due []Operation
