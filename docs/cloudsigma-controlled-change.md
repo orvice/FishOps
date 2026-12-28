@@ -73,6 +73,8 @@ CloudSigma 账号的凭据从只读变为可以关机、开机和修改实例。
 3. 设定维护窗口（5–240 分钟，默认 30，从提交时算起）。
 4. 提交。服务端会重新检查所有条件，关机前再检查一次。
 
+停机期间该 Server 的监控会照常告警。
+
 维护窗口只限制**关机和修改地址**。窗口到期时如果实例已经停机，会跳过修改地址，仍然开机。
 
 ### 不能发起的原因
@@ -87,6 +89,7 @@ CloudSigma 账号的凭据从只读变为可以关机、开机和修改实例。
 | `address_not_dynamic` | 当前是静态或手动地址，重启不会更换 |
 | `target_address_missing` / `target_address_not_applicable` | 切换静态地址时必须填写目标；动态重新分配时不能填写 |
 | `target_address_is_current` / `target_address_not_owned` / `target_address_in_use` | 目标就是当前地址；未持有或订阅失效；已绑定到实例 |
+| `nic_layout_unsupported` | 切换静态地址要求实例恰好有一张公网网卡 |
 | `upstream_unreadable` | 读不到 CloudSigma，或前后读到的地址不一致 |
 | `preconditions_changed` | 提交时的地址与预检时不同 |
 

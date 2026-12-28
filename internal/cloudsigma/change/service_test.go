@@ -823,6 +823,11 @@ func TestPreflightBlocks(t *testing.T) {
 		}, []Code{CodeTargetIsCurrent, CodeTargetInUse}},
 		{"target not in the account", ModeSwitchStatic, heldIP, nil, []Code{CodeTargetNotOwned}},
 		{"target subscription ended", ModeSwitchStatic, heldIP, func(e *env) { e.sim.Own(heldIP, "7274", "expired", "") }, []Code{CodeTargetNotOwned}},
+		// Found after the shutdown, this would have cost the downtime for nothing.
+		{"second NIC outside a VLAN", ModeSwitchStatic, heldIP, func(e *env) {
+			e.sim.Own(heldIP, "7274", "active", "")
+			e.sim.AddUnconfiguredNIC()
+		}, []Code{CodeNICUnsupported}},
 		{"target in use", ModeSwitchStatic, heldIP, func(e *env) {
 			e.sim.Own(heldIP, "7274", "active", e.sim.Fixture().OtherServerUUID)
 		}, []Code{CodeTargetInUse}},

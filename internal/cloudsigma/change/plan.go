@@ -118,6 +118,9 @@ func (s *Service) plan(ctx context.Context, target *cloudsigma.ChangeTarget, ser
 		if state.Status != cloudsigma.InstanceRunning {
 			p.block(CodeNotRunning)
 		}
+		if mode == ModeSwitchStatic && !state.Editable {
+			p.block(CodeNICUnsupported)
+		}
 	}
 	p.Report = target.Preflight(ctx)
 	p.CurrentIP = p.Report.RuntimeIPv4

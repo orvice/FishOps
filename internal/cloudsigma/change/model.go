@@ -195,6 +195,7 @@ const (
 	CodeTargetIsCurrent     Code = "target_address_is_current"
 	CodeTargetNotOwned      Code = "target_address_not_owned"
 	CodeTargetInUse         Code = "target_address_in_use"
+	CodeNICUnsupported      Code = "nic_layout_unsupported"
 	CodeUpstreamUnreadable  Code = "upstream_unreadable"
 
 	// Why a change ended or needs a person.

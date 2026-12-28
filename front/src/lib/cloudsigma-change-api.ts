@@ -138,6 +138,7 @@ const codeLabels: Record<string, string> = {
   target_address_is_current: "目标就是当前地址",
   target_address_not_owned: "账号未持有该地址，或订阅已失效",
   target_address_in_use: "该地址已绑定到实例",
+  nic_layout_unsupported: "实例不是恰好一张公网网卡，无法确定该改哪一张",
   upstream_unreadable: "读取 CloudSigma 失败或前后不一致",
   authorization_expired: "维护窗口已过，未继续变更",
   preconditions_changed: "复核时条件已变化",

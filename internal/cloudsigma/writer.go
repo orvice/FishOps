@@ -155,7 +155,7 @@ func (t *ChangeTarget) PrepareStaticIPv4(ctx context.Context, ipv4 string) (*Sta
 		// CloudSigma answers 200 and ignores a NIC change on a running server.
 		return nil, newError(KindUnconfirmed, op, 0, "the instance must be stopped before its NIC can change")
 	}
-	if len(server.PublicNICs()) != 1 || len(server.NonPrivateNICs()) != 1 {
+	if !hasOnePublicNIC(server) {
 		return nil, newError(KindUnconfirmed, op, 0, "the instance must have exactly one public NIC")
 	}
 
@@ -184,6 +184,11 @@ func (t *ChangeTarget) PrepareStaticIPv4(ctx context.Context, ipv4 string) (*Sta
 		return nil, newError(KindMalformedResponse, op, 0, "the definition could not be encoded")
 	}
 	return &StaticAssignment{instance: t.InstanceUUID(), body: body}, nil
+}
+
+// hasOnePublicNIC reports whether it is unambiguous which NIC an edit is about.
+func hasOnePublicNIC(server Server) bool {
+	return len(server.PublicNICs()) == 1 && len(server.NonPrivateNICs()) == 1
 }
 
 // AssignStaticIPv4 sends a prepared edit once.
@@ -294,6 +299,8 @@ type InstanceState struct {
 	PublicIPv4 string
 	// ConfiguredIPv4 is the static address its public NIC is set to.
 	ConfiguredIPv4 string
+	// Editable reports whether PrepareStaticIPv4 accepts the NIC layout.
+	Editable bool
 	// Layout identifies the NICs and drives the definition holds, without the
 	// public address setting. A change means the definition was altered beyond it.
 	Layout string
@@ -306,9 +313,10 @@ func (t *ChangeTarget) Instance(ctx context.Context) (InstanceState, error) {
 		return InstanceState{}, err
 	}
 	state := InstanceState{
-		Status: strings.ToLower(strings.TrimSpace(server.Status)),
-		Mode:   modeFromServer(server),
-		Layout: layoutOf(server),
+		Status:   strings.ToLower(strings.TrimSpace(server.Status)),
+		Mode:     modeFromServer(server),
+		Editable: hasOnePublicNIC(server),
+		Layout:   layoutOf(server),
 	}
 	if running := server.PublicAddresses(); len(running) == 1 {
 		state.PublicIPv4 = running[0].IPv4

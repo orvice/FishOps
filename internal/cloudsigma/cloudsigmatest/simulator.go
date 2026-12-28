@@ -186,6 +186,15 @@ func (s *Simulator) DetachDrives() {
 	s.def["drives"] = []any{}
 }
 
+// AddUnconfiguredNIC adds a NIC that is neither private nor configured.
+func (s *Simulator) AddUnconfiguredNIC() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.def["nics"] = append(s.def["nics"].([]any), map[string]any{
+		"mac": "22:b8:8c:17:fe:77", "model": "virtio", "vlan": nil, "ip_v4_conf": nil, "ip_v6_conf": nil,
+	})
+}
+
 // Writes returns the state-changing requests received, in order.
 func (s *Simulator) Writes() []WriteKind {
 	s.mu.Lock()
@@ -268,7 +277,7 @@ func (s *Simulator) detail() map[string]any {
 		if conf, ok := nic["ip_v4_conf"].(map[string]any); ok && conf["conf"] == "static" {
 			conf["ip"] = ipLink(staticAddress(conf["ip"]))
 		}
-		if nic["vlan"] == nil && s.status == "running" {
+		if nic["vlan"] == nil && nic["ip_v4_conf"] != nil && s.status == "running" {
 			runtime := map[string]any{"interface_type": "public", "ip_v4": ipLink(s.runtime), "ip_v6": nil, "mac": nic["mac"]}
 			nic["runtime"] = runtime
 			out["runtime"] = map[string]any{"active_since": "2026-12-01T00:00:00+00:00", "nics": []any{runtime}}
