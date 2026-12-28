@@ -108,6 +108,8 @@ export function DashboardPage() {
   const notifyQuery = useQuery({
     queryKey: ["dashboard-notify-groups"],
     queryFn: () => api.listNotifyGroups({ page_size: 200 }),
+    // Admin-only on the server, like the audit logs below.
+    enabled: isAdmin,
     refetchInterval: 60_000,
   })
   const auditQuery = useQuery({
@@ -202,7 +204,7 @@ export function DashboardPage() {
     overviewQuery.refetch()
     serversQuery.refetch()
     groupsQuery.refetch()
-    notifyQuery.refetch()
+    if (isAdmin) notifyQuery.refetch()
     if (isAdmin) auditQuery.refetch()
     managedCertsQuery.refetch()
   }
@@ -273,7 +275,7 @@ export function DashboardPage() {
           icon={BellRing}
           label="告警策略"
           value={String(enabledAlertPolicies)}
-          note={`${notifyGroups.length} 个通知组`}
+          note={isAdmin ? `${notifyGroups.length} 个通知组` : "已启用的分组"}
         />
       </div>
 
@@ -397,7 +399,9 @@ export function DashboardPage() {
             <CardContent className="grid grid-cols-2 gap-2">
               <QuickLink to="/servers" icon={ServerIcon} label="服务器" />
               <QuickLink to="/monitor-groups" icon={FolderTree} label="分组" />
-              <QuickLink to="/notify-groups" icon={BellRing} label="通知组" />
+              {isAdmin && (
+                <QuickLink to="/notify-groups" icon={BellRing} label="通知组" />
+              )}
               {isAdmin && (
                 <QuickLink to="/audit-logs" icon={FileSearch} label="审计" />
               )}

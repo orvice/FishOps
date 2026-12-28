@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { BellRing, ChevronLeft } from "lucide-react"
 
 import { api, ApiError } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { formatRelative, monitorKindLabels, statusLabels } from "@/lib/format"
 import { StatusBadge } from "@/components/status-badge"
 import { TableSkeleton } from "@/components/table-skeleton"
@@ -20,6 +21,9 @@ import {
 export function MonitorGroupDetailPage() {
   const { groupId } = useParams<{ groupId: string }>()
   const id = groupId ?? ""
+  const { user } = useAuth()
+  // Notify groups carry channel secrets, so only admins may read them.
+  const isAdmin = user?.role === "admin"
 
   const groupQuery = useQuery({
     queryKey: ["monitor-group", id],
@@ -34,13 +38,14 @@ export function MonitorGroupDetailPage() {
   const notifyQuery = useQuery({
     queryKey: ["notify-groups"],
     queryFn: () => api.listNotifyGroups({ page_size: 200 }),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && isAdmin,
   })
 
   const group = groupQuery.data?.group
   const monitors = monitorsQuery.data?.monitors ?? []
   const notifyGroups = notifyQuery.data?.groups ?? []
-  const referencedNotifyGroups = (group?.alert_policy?.notify_group_ids ?? [])
+  const notifyGroupIds = group?.alert_policy?.notify_group_ids ?? []
+  const referencedNotifyGroups = notifyGroupIds
     .map((nid) => notifyGroups.find((ng) => ng.id === nid))
     .filter((ng): ng is NonNullable<typeof ng> => Boolean(ng))
 
@@ -111,6 +116,8 @@ export function MonitorGroupDetailPage() {
                         {i < referencedNotifyGroups.length - 1 ? "、" : ""}
                       </span>
                     ))
+                  ) : !isAdmin && notifyGroupIds.length ? (
+                    <span>{notifyGroupIds.length} 个（名称仅管理员可见）</span>
                   ) : (
                     <span>（未引用任何通知组）</span>
                   )}

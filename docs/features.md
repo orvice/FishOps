@@ -1288,7 +1288,7 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 
 - 公开接口：`GET /ping`、`AuthService.Login`、`SettingsService.GetSettings`、`StatusService.GetStatusOverview`。
 - 需鉴权的接口：除上述公开 Connect procedure 外的所有 Connect API，包括 server / monitor / monitor group / notify group / MCP token 的读写操作、审计日志查询、SSH 远程执行、`SettingsService.UpdateSettings`、`AuthService.GetCurrentUser` 和 `AuthService.Logout`。
-- 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`AuditLogService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
+- 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`AuditLogService`、`NotifyGroupService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
 - `KubernetesService` 例外于上述 admin 规则，改由 Kubernetes 权限阶梯判定：`admin` 与 `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色无权限。详见 [Kubernetes 多集群管理](./kubernetes-multi-cluster.md)。
 - `OperationHistoryService` 按来源判定：`admin` 可见全部来源，`ip_rotation_viewer` / `ip_rotation_configurator` / `ip_rotation_operator` 只可见换 IP 记录，其他角色无权限。
 
@@ -1426,6 +1426,8 @@ NotifyGroupService.UpdateNotifyGroup   # 更新通知组
 NotifyGroupService.DeleteNotifyGroup   # 删除通知组
 ```
 
+全部接口（包括两个读取接口）都要求 `admin`：返回内容包含渠道的明文密钥，编辑时需要原样回填。其他角色在分组页只能看到引用了几个通知组。
+
 Webhook payload 示例：
 
 ```json
@@ -1542,7 +1544,7 @@ archive:
 - `StatusService.GetStatusOverview`：读取状态页同源的 monitor group / server / monitor / uptime 聚合数据。
 - `ServerService.ListServers`：统计 server 数量与健康状态分布。
 - `MonitorGroupService.ListMonitorGroups`：统计分组与启用的 alert policy。
-- `NotifyGroupService.ListNotifyGroups`：统计通知组数量。
+- `NotifyGroupService.ListNotifyGroups`：统计通知组数量，仅 `admin` 会话请求。
 - `AuditLogService.ListAuditLogs`：展示最近操作审计。
 
 页面内容：

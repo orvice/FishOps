@@ -27,6 +27,8 @@ import {
 
 export function MonitorGroupsPage() {
   const { user } = useAuth()
+  // Notify groups carry channel secrets, so only admins may read them.
+  const isAdmin = user?.role === "admin"
   const queryClient = useQueryClient()
   const [search, setSearch] = useState("")
   const [formOpen, setFormOpen] = useState(false)
@@ -41,6 +43,7 @@ export function MonitorGroupsPage() {
   const { data: notifyData } = useQuery({
     queryKey: ["notify-groups"],
     queryFn: () => api.listNotifyGroups({ page_size: 200 }),
+    enabled: isAdmin,
   })
   const notifyGroupMap = useMemo(() => {
     const m = new Map<string, string>()
