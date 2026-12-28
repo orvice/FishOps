@@ -12,7 +12,8 @@ const (
 	alertNameDatasourceNoData = "DatasourceNoData"
 	alertNameDatasourceError  = "DatasourceError"
 
-	// labelGrafanaStateReason 是 Grafana 附加的状态原因标签。
+	// labelGrafanaStateReason 是 Grafana 附加的状态原因。Grafana 把它写在注解里；
+	// 标签形式只会来自自定义规则，两处都要检查。
 	labelGrafanaStateReason = "grafana_state_reason"
 
 	// noValuePlaceholder 是 Grafana 在标签缺失时使用的占位值。
@@ -28,7 +29,7 @@ const (
 // Classifier 把原始告警归一化为 (signal_kind, state) 组合。
 //
 // 默认识别 Grafana 标准的 DatasourceNoData / DatasourceError 告警名、
-// grafana_state_reason 标签与 [no value] 占位符；调用方可以追加自定义
+// grafana_state_reason（标签或注解）与 [no value] 占位符；调用方可以追加自定义
 // 告警名白名单以适配线上自定义规则。分类结果只可能是冻结的四态之一，
 // 且 firing 仅在原始状态为 firing 且信号为 metric_alert 时产生。
 type Classifier struct {
@@ -126,17 +127,35 @@ func (c *Classifier) detectSignal(alert RawAlert) (SignalKind, string) {
 		return SignalCollectionError, "alertname=" + alertNameDatasourceError
 	}
 
-	switch normalizeToken(labelValue(alert.Labels, labelGrafanaStateReason)) {
-	case stateReasonNoData:
-		return SignalNoData, labelGrafanaStateReason + "=" + stateReasonNoData
-	case stateReasonError:
-		return SignalCollectionError, labelGrafanaStateReason + "=" + stateReasonError
+	// 规则把 No Data / Error 处理设为 Alerting 或 Keep Last State 时，告警名仍是规则名，
+	// status 仍是 firing，只有状态原因能说明这是断采而不是超阈值。
+	for _, reason := range []string{
+		labelValue(alert.Labels, labelGrafanaStateReason),
+		labelValue(alert.Annotations, labelGrafanaStateReason),
+	} {
+		if signal, token := stateReasonSignal(reason); signal != "" {
+			return signal, labelGrafanaStateReason + "=" + token
+		}
 	}
 
 	if hasNoValuePlaceholder(alert.Labels) || hasNoValuePlaceholder(alert.Annotations) {
 		return SignalNoData, "label value " + noValuePlaceholder
 	}
 	return SignalMetricAlert, ""
+}
+
+// stateReasonSignal 从状态原因中识别断采。Grafana 会用逗号拼接多个原因，
+// 例如 "NoData, KeepLast"，因此逐项比较。
+func stateReasonSignal(reason string) (SignalKind, string) {
+	for _, part := range strings.Split(reason, ",") {
+		switch normalizeToken(part) {
+		case stateReasonNoData:
+			return SignalNoData, stateReasonNoData
+		case stateReasonError:
+			return SignalCollectionError, stateReasonError
+		}
+	}
+	return "", ""
 }
 
 // hasNoValuePlaceholder 报告是否存在 Grafana 的 [no value] 占位值。
