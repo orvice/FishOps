@@ -44,7 +44,7 @@ Grafana 托管规则这样配置：
 | 联络点 | FishOps 的 `POST /api/webhooks/grafana`，见[接收说明](./grafana-webhook-receiver.md) |
 
 - 表达式在流量正常时返回 0，断采时才返回空。不要改成 `... < 2e6`：那样流量正常也返回空，Grafana 会一直报无数据，FishOps 会一直拒绝动作。
-- No Data 或 Error 即使误设为 Alerting 或 Keep Last State，FishOps 也会按断采处理，不会换 IP。
+- No Data 或 Error 即使误设为 Alerting 或 Keep Last State，FishOps 也会按断采处理，不会换 IP。代价是告警触发期间只要断采过一次，数据恢复后本次告警仍按断采处理，待审批的申请也无法批准，直到告警恢复后重新触发。按上表设置可以避免。
 
 ## 回放对比
 
