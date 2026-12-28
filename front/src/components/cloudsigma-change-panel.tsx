@@ -49,7 +49,7 @@ const message = (err: unknown, fallback: string) =>
 
 /**
  * Controlled address change of a CloudSigma instance. Renders nothing for a
- * server without a CloudSigma binding.
+ * server with neither a CloudSigma binding nor an open change.
  */
 export function CloudSigmaChangePanel({ serverId }: { serverId: string }) {
   const queryClient = useQueryClient()
@@ -61,7 +61,6 @@ export function CloudSigmaChangePanel({ serverId }: { serverId: string }) {
   const changesQuery = useQuery({
     queryKey: ["cloudsigma-changes", serverId],
     queryFn: () => listChanges(serverId),
-    enabled: Boolean(settings?.configured),
     refetchInterval: (query) => (query.state.data?.some(inFlight) ? 3000 : false),
   })
 
@@ -72,10 +71,12 @@ export function CloudSigmaChangePanel({ serverId }: { serverId: string }) {
       </Notice>
     )
   }
-  if (!settings?.configured) return null
-
   const changes = changesQuery.data ?? []
   const current = changes.find(inFlight)
+  // An open change stays visible after its binding is removed: the instance may
+  // be down.
+  if (!settings || (!settings.configured && !current)) return null
+
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["cloudsigma-changes", serverId] })
 
@@ -479,7 +480,9 @@ function CurrentChange({
         title={confirming === Recovery.START ? "再启动一次实例？" : "结束这次操作？"}
         description={
           confirming === Recovery.START
-            ? "会先确认实例仍处于停机状态，再发送一次启动请求，并接受实例当前的网卡和磁盘配置。"
+            ? change.code === "definition_changed"
+              ? "实例的网卡或磁盘和发起时不同。请先在 CloudSigma 控制台核对，启动即表示接受当前配置。"
+              : "会先确认实例仍处于停机状态，再发送一次启动请求。"
             : stopped
               ? "实例目前停机。结束后 FishOps 不会再启动它，需要你在 CloudSigma 控制台处理。"
               : "结束后 FishOps 不再跟踪这台实例。如果它之后才关机，不会自动开机。"
@@ -495,6 +498,9 @@ function CurrentChange({
 function attentionAdvice(change: CloudSigmaChange): string {
   if (change.phase === "await_stopped") {
     return "实例没有被强制断电。可以在 CloudSigma 控制台或系统内完成关机，之后流程会自动继续；也可以结束这次操作。"
+  }
+  if (change.code === "start_rejected" || change.code === "start_not_sent") {
+    return "实例目前停机。FishOps 每 30 秒会再试一次；请到 CloudSigma 控制台查看原因，也可以直接在那里开机。"
   }
   if (change.canStart) {
     return "实例目前停机。可以在这里再启动一次，或在 CloudSigma 控制台开机，之后会自动继续验证。"
@@ -555,6 +561,7 @@ function Requests({ change }: { change: CloudSigmaChange }) {
             <span className="text-muted-foreground">
               {writeStateLabels[write.state] ?? write.state}
               {write.httpStatus > 0 && `（HTTP ${write.httpStatus}）`}
+              {write.attempts > 1 && ` · 共 ${write.attempts} 次`}
               {write.dispatchedAt && ` · ${formatTime(isoTime(write.dispatchedAt))}`}
               {write.reason && ` · ${codeLabel(write.reason)}`}
               {write.authorizedBy !== change.actor && ` · 由 ${write.authorizedBy} 授权`}

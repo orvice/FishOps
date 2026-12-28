@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/orvice/FishOps/internal/cloudsigma"
 )
 
@@ -67,6 +68,7 @@ const (
 	// dispatching mark is trusted. The lease must outlast the request plus storing
 	// its result: once it ends, the request is taken as possibly delivered.
 	writeTimeout  = 45 * time.Second
+	markTimeout   = 15 * time.Second
 	settleTimeout = 30 * time.Second
 	dispatchLease = 2 * time.Minute
 	stepTimeout   = 5 * time.Minute
@@ -228,42 +230,86 @@ func (s *Service) step(ctx context.Context, op *Operation) error {
 
 // dispatch is the only place a write is sent. The dispatching mark is stored with
 // a compare-and-set first, so at most one process gets to send it, and a write
-// that already left pending is refused.
+// that may have been delivered is refused.
 func (s *Service) dispatch(ctx context.Context, op *Operation, kind WriteKind, send func(context.Context) cloudsigma.WriteResult) error {
 	write := op.write(kind)
-	if write == nil || (write.State != WritePending && write.State != WriteNotSent) {
+	if write == nil || !write.sendable() {
 		return errors.New("refusing to repeat a write")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// From here on the process finishes what it started, even while stopping.
+	ctx = context.WithoutCancel(ctx)
 	now := s.now()
-	write.State, write.Reason, write.DispatchedAt = WriteDispatching, "", &now
+	write.State, write.Reason, write.HTTPStatus = WriteDispatching, "", 0
+	write.DispatchedAt, write.SettledAt = &now, nil
+	write.Attempt = uuid.NewString()
+	write.Attempts++
 	op.NextRunAt = now.Add(dispatchLease)
 	// Counted from before the mark is stored, so a stall in between cannot push the
 	// request past the lease.
 	deadline := time.Now().Add(writeTimeout)
-	if err := s.save(ctx, op); err != nil {
+	markCtx, cancel := context.WithTimeout(ctx, markTimeout)
+	err := s.save(markCtx, op)
+	cancel()
+	if err != nil {
+		if !errors.Is(err, ErrStale) {
+			s.unmark(ctx, op.ServerID, op.ID, kind, write.Attempt)
+		}
 		return err
 	}
 
-	detached := context.WithoutCancel(ctx)
-	sendCtx, cancel := context.WithDeadline(detached, deadline)
-	result := send(sendCtx)
-	cancel()
-
+	if kind != WriteStart && !s.now().Before(op.AuthorizedUntil) {
+		// Preparing took the rest of the window.
+		write.State, write.Reason = WriteSkipped, CodeWindowExpired
+	} else {
+		sendCtx, cancel := context.WithDeadline(ctx, deadline)
+		result := send(sendCtx)
+		cancel()
+		write.State, write.HTTPStatus = WriteState(result.Outcome), result.StatusCode
+	}
 	settled := s.now()
-	write.State, write.HTTPStatus, write.SettledAt = WriteState(result.Outcome), result.StatusCode, &settled
-	s.log.Info("cloudsigma write sent", "operation_id", op.ID, "server_id", op.ServerID, "write", string(kind),
-		"outcome", string(result.Outcome), "http_status", result.StatusCode)
+	write.SettledAt = &settled
+	s.log.Info("cloudsigma write settled", "operation_id", op.ID, "server_id", op.ServerID, "write", string(kind),
+		"outcome", string(write.State), "http_status", write.HTTPStatus, "attempt", write.Attempts)
 	s.afterWrite(op, write)
+	return persist(ctx, func(ctx context.Context) error { return s.save(ctx, op) })
+}
 
-	saveCtx, cancel := context.WithTimeout(detached, settleTimeout)
+// unmark takes back a mark whose update reported an error but may have been
+// applied. Nothing was sent under it, and left alone it would later be read as a
+// request that may have been delivered.
+func (s *Service) unmark(ctx context.Context, serverID, id string, kind WriteKind, attempt string) {
+	err := persist(ctx, func(ctx context.Context) error {
+		op, err := s.store.GetCloudSigmaChange(ctx, serverID, id)
+		if err != nil {
+			return err
+		}
+		write := op.write(kind)
+		if write == nil || write.State != WriteDispatching || write.Attempt != attempt {
+			return nil
+		}
+		write.State, op.NextRunAt = WriteNotSent, s.now()
+		return s.save(ctx, &op)
+	})
+	if err != nil {
+		s.log.Error("take back an unsent cloudsigma write", "operation_id", id, "write", string(kind), "error", err.Error())
+	}
+}
+
+// persist retries a store update through a short outage. It gives up well inside
+// the lease.
+func persist(ctx context.Context, update func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, settleTimeout)
 	defer cancel()
 	for {
-		err := s.save(saveCtx, op)
-		if err == nil || errors.Is(err, ErrStale) || saveCtx.Err() != nil {
+		err := update(ctx)
+		if err == nil || errors.Is(err, ErrStale) || ctx.Err() != nil {
 			return err
 		}
 		select {
-		case <-saveCtx.Done():
+		case <-ctx.Done():
 			return err
 		case <-time.After(time.Second):
 		}
@@ -280,28 +326,33 @@ func (s *Service) afterWrite(op *Operation, write *Write) {
 			s.enter(op, PhaseAwaitStopped, s.cfg.ShutdownTimeout)
 		case write.State == WriteRejected:
 			s.finish(op, StatusAborted, CodeShutdownRejected)
+		case write.State == WriteSkipped:
+			s.finish(op, StatusAborted, write.Reason)
 		default:
 			s.finish(op, StatusAborted, CodeShutdownNotSent)
 		}
 	case WriteAssign:
-		if delivered {
+		switch {
+		case delivered:
 			s.enter(op, PhaseAwaitAssigned, s.cfg.AssignTimeout)
 			return
-		}
-		write.Reason = CodeAssignNotSent
-		if write.State == WriteRejected {
+		case write.State == WriteRejected:
 			write.Reason = CodeAssignRejected
+		case write.State == WriteNotSent && s.now().Before(op.PhaseDeadline):
+			op.NextRunAt = s.now().Add(s.cfg.ObserveInterval)
+			return
+		case write.State == WriteNotSent:
+			write.Reason = CodeAssignNotSent
 		}
 		s.enter(op, PhaseStart, s.cfg.StartTimeout)
 	case WriteStart:
 		switch {
 		case delivered:
 			s.enter(op, PhaseAwaitRunning, s.cfg.BootTimeout)
+		// Neither of these had any effect, so trying again repeats nothing.
 		case write.State == WriteRejected:
-			s.enter(op, PhaseAwaitRunning, 0)
-			s.needAttention(op, CodeStartRejected)
+			s.wait(op, CodeStartRejected, s.cfg.AttentionInterval)
 		default:
-			// Nothing was delivered, so trying again repeats nothing.
 			s.wait(op, CodeStartNotSent, s.cfg.VerifyInterval)
 		}
 	}
@@ -339,7 +390,7 @@ func (s *Service) observe(ctx context.Context, op *Operation, target *cloudsigma
 		return state, err
 	}
 	now := s.now()
-	op.InstanceStatus, op.ObservedAt = state.Status, &now
+	op.InstanceStatus, op.ObservedAt, op.ObservedLayout = state.Status, &now, state.Layout
 	return state, nil
 }
 
@@ -401,6 +452,9 @@ func (s *Service) assign(ctx context.Context, op *Operation, target *cloudsigma.
 	if !s.now().Before(op.AuthorizedUntil) {
 		return skip(CodeWindowExpired)
 	}
+	if !target.Settings().Enabled {
+		return skip(CodeChangeDisabled)
+	}
 	state, err := s.observe(ctx, op, target)
 	if err != nil {
 		return retry()
@@ -418,11 +472,13 @@ func (s *Service) assign(ctx context.Context, op *Operation, target *cloudsigma.
 	if !control.Owned() || control.Holder != cloudsigma.HolderNone {
 		return skip(CodeTargetLost)
 	}
-	assignment, err := target.PrepareStaticIPv4(ctx, op.TargetIP)
-	if err != nil {
-		return retry()
-	}
 	return s.dispatch(ctx, op, WriteAssign, func(ctx context.Context) cloudsigma.WriteResult {
+		// The edit replaces the definition, so it is built from one read just now:
+		// anything changed in between would be undone.
+		assignment, err := target.PrepareStaticIPv4(ctx, op.TargetIP, op.Layout)
+		if err != nil {
+			return cloudsigma.WriteResult{Outcome: cloudsigma.WriteNotSent}
+		}
 		return target.AssignStaticIPv4(ctx, assignment)
 	})
 }
@@ -444,7 +500,7 @@ func (s *Service) awaitAssigned(ctx context.Context, op *Operation, target *clou
 }
 
 // start brings the instance back. It ignores the authorization window, and keeps
-// trying as long as no request has been delivered.
+// trying until a request may have been delivered.
 func (s *Service) start(ctx context.Context, op *Operation, target *cloudsigma.ChangeTarget) error {
 	state, err := s.observe(ctx, op, target)
 	switch {
@@ -469,7 +525,8 @@ func (s *Service) start(ctx context.Context, op *Operation, target *cloudsigma.C
 // after asking for a person, so a start from the CloudSigma console is picked up.
 func (s *Service) awaitRunning(ctx context.Context, op *Operation, target *cloudsigma.ChangeTarget) error {
 	state, err := s.observe(ctx, op, target)
-	switch {
+	stopped := err == nil && state.Status == cloudsigma.InstanceStopped
+	switch start := op.write(WriteStart); {
 	case err != nil:
 		s.wait(op, CodeUpstreamUnreadable, s.cfg.ObserveInterval)
 	case state.Status == cloudsigma.InstanceRunning && state.PublicIPv4 != "":
@@ -477,8 +534,15 @@ func (s *Service) awaitRunning(ctx context.Context, op *Operation, target *cloud
 		s.enter(op, PhaseVerify, s.cfg.VerifyTimeout)
 	case state.Status == cloudsigma.InstanceRunning:
 		s.wait(op, CodeAddressUnreadable, s.cfg.ObserveInterval)
-	case op.write(WriteStart).State == WriteRejected:
-		s.wait(op, CodeStartRejected, s.cfg.ObserveInterval)
+	case stopped && start.State == WriteSkipped:
+		// It had been found running, so no start was ever sent.
+		start.State, start.Reason, op.ResultIP = WritePending, "", ""
+		s.enter(op, PhaseStart, s.cfg.StartTimeout)
+	case stopped && state.Layout != op.Layout:
+		s.needAttention(op, CodeDefinitionChanged)
+	case stopped && op.ResultIP != "":
+		// It did start and then went down. Someone may have wanted that.
+		s.needAttention(op, CodeStoppedAgain)
 	default:
 		s.wait(op, CodeStartUnconfirmed, s.cfg.ObserveInterval)
 	}
@@ -490,12 +554,24 @@ func (s *Service) awaitRunning(ctx context.Context, op *Operation, target *cloud
 // certificate, and whether the business answers.
 func (s *Service) verify(ctx context.Context, op *Operation, target *cloudsigma.ChangeTarget) error {
 	state, err := s.observe(ctx, op, target)
-	known := err == nil && state.Status == cloudsigma.InstanceRunning && state.PublicIPv4 != ""
-	if known {
-		op.ResultIP = state.PublicIPv4
-		op.Address = compareAddress(op)
+	switch {
+	case err != nil:
+		s.wait(op, CodeUpstreamUnreadable, s.cfg.VerifyInterval)
+		return s.save(ctx, op)
+	case state.Status != cloudsigma.InstanceRunning:
+		// Down again, so there is nothing to verify and it may need starting.
+		s.enter(op, PhaseAwaitRunning, s.cfg.BootTimeout)
+		return s.save(ctx, op)
+	case state.PublicIPv4 == "":
+		s.wait(op, CodeAddressUnreadable, s.cfg.VerifyInterval)
+		return s.save(ctx, op)
+	case op.Status == StatusNeedsAttention:
+		// Readable again: the checks get a full window.
+		s.enter(op, PhaseVerify, s.cfg.VerifyTimeout)
 	}
-	s.record(op, CheckAddress, known && op.Address == AddressChanged)
+	op.ResultIP = state.PublicIPv4
+	op.Address = compareAddress(op)
+	s.record(op, CheckAddress, op.Address == AddressChanged)
 
 	settings := target.Settings()
 	address, _ := netip.ParseAddr(op.ResultIP)
@@ -515,7 +591,7 @@ func (s *Service) verify(ctx context.Context, op *Operation, target *cloudsigma.
 		s.record(op, CheckService, reachable && s.observer.CheckHTTPS(ctx, settings.VerifyHTTPSURL) == nil)
 	}
 
-	healthy := known
+	healthy := true
 	for _, check := range op.Checks {
 		if check.Kind != CheckAddress && check.State != CheckPassed && check.State != CheckNotConfigured {
 			healthy = false
@@ -527,8 +603,6 @@ func (s *Service) verify(ctx context.Context, op *Operation, target *cloudsigma.
 	}
 	op.Rollback = s.settledRollback(ctx, op, target)
 	switch {
-	case !known:
-		s.finish(op, StatusServiceUnrecovered, CodeAddressUnreadable)
 	case op.Address == AddressUnexpected:
 		s.finish(op, StatusServiceUnrecovered, CodeAddressUnexpected)
 	case !healthy:
@@ -574,9 +648,9 @@ func (s *Service) settledRollback(ctx context.Context, op *Operation, target *cl
 	return &out
 }
 
-// RecoverStart authorizes one more start of an instance that is down after a
-// start that was refused or never confirmed. It also accepts the definition as it
-// now is.
+// RecoverStart authorizes one more start of an instance that is down although a
+// start may have been delivered. It accepts an altered definition only if that is
+// what the person was shown.
 func (s *Service) RecoverStart(ctx context.Context, serverID, id, actor string) (Operation, error) {
 	op, err := s.attended(ctx, serverID, id)
 	if err != nil {
@@ -586,6 +660,10 @@ func (s *Service) RecoverStart(ctx context.Context, serverID, id, actor string) 
 	if err != nil {
 		return Operation{}, err
 	}
+	shown := op.Layout
+	if op.Code == CodeDefinitionChanged {
+		shown = op.ObservedLayout
+	}
 	state, err := s.observe(ctx, &op, target)
 	if err != nil {
 		return Operation{}, err
@@ -593,10 +671,17 @@ func (s *Service) RecoverStart(ctx context.Context, serverID, id, actor string) 
 	if !op.CanStart() || target.InstanceUUID() != op.InstanceUUID {
 		return Operation{}, ErrNotRecoverable
 	}
+	if state.Layout != shown {
+		s.needAttention(&op, CodeDefinitionChanged)
+		if err := s.save(ctx, &op); err != nil {
+			return Operation{}, err
+		}
+		return Operation{}, ErrDefinitionChanged
+	}
 	if op.Phase == PhaseAwaitRunning {
 		op.Writes = append(op.Writes, Write{Kind: WriteStart, State: WritePending, AuthorizedBy: actor})
 	}
-	op.Layout = state.Layout
+	op.Layout, op.ResultIP = state.Layout, ""
 	s.enter(&op, PhaseStart, s.cfg.StartTimeout)
 	if err := s.save(ctx, &op); err != nil {
 		return Operation{}, err

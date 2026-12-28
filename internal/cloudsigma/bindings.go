@@ -389,12 +389,13 @@ func (r *Registry) Service(serverID string) (*ReadOnlyService, error) {
 }
 
 // ChangeTarget returns the change-capable view of an enabled binding. An unknown
-// or disabled server id yields the same errors as Service.
+// or disabled server id yields the same errors as Service. The id must match
+// exactly, because callers go on to use it as a key elsewhere.
 func (r *Registry) ChangeTarget(serverID string) (*ChangeTarget, error) {
 	if !r.Enabled() {
 		return nil, ErrBindingsDisabled
 	}
-	target, ok := r.targets[strings.TrimSpace(serverID)]
+	target, ok := r.targets[serverID]
 	if !ok {
 		return nil, ErrUnboundInstance
 	}

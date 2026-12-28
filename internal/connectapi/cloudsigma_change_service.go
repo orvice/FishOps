@@ -29,7 +29,7 @@ func cloudSigmaChangeError(err error) error {
 	switch {
 	case errors.Is(err, cloudsigma.ErrUnboundInstance), errors.Is(err, cloudsigma.ErrBindingsDisabled):
 		return errCloudSigmaUnbound
-	case errors.As(err, &refused), errors.Is(err, change.ErrInFlight), errors.Is(err, change.ErrNotRecoverable):
+	case errors.As(err, &refused), errors.Is(err, change.ErrInFlight), errors.Is(err, change.ErrNotRecoverable), errors.Is(err, change.ErrDefinitionChanged):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, change.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -114,7 +114,7 @@ func (s *Service) GetCloudSigmaChange(ctx context.Context, req *connect.Request[
 
 func (s *Service) ListCloudSigmaChanges(ctx context.Context, req *connect.Request[pb.ListCloudSigmaChangesRequest]) (*connect.Response[pb.ListCloudSigmaChangesResponse], error) {
 	if s.cloudSigmaChanges == nil {
-		return nil, errCloudSigmaUnbound
+		return connect.NewResponse(&pb.ListCloudSigmaChangesResponse{}), nil
 	}
 	ops, next, err := s.cloudSigmaChanges.List(ctx, req.Msg.GetServerId(), pageLimit(req.Msg.GetPageSize()), req.Msg.GetPageToken())
 	if err != nil {
@@ -260,7 +260,7 @@ func cloudSigmaChangeToProto(op change.Operation) *pb.CloudSigmaChange {
 	for _, write := range op.Writes {
 		out.Writes = append(out.Writes, &pb.CloudSigmaChangeWrite{
 			Kind: string(write.Kind), State: string(write.State), HttpStatus: int32(write.HTTPStatus),
-			Reason: string(write.Reason), AuthorizedBy: write.AuthorizedBy, DispatchedAt: timeToTSPtr(write.DispatchedAt),
+			Reason: string(write.Reason), AuthorizedBy: write.AuthorizedBy, DispatchedAt: timeToTSPtr(write.DispatchedAt), Attempts: int32(write.Attempts),
 		})
 	}
 	for _, check := range op.Checks {

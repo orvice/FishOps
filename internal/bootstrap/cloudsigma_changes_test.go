@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/orvice/FishOps/internal/cloudsigma"
 	"github.com/orvice/FishOps/internal/store"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -42,16 +41,5 @@ func TestHTTPRotationConflict(t *testing.T) {
 		if got != tc.conflict || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %v, %v; want %v, %v", name, got, err, tc.conflict, tc.err)
 		}
-	}
-}
-
-func TestInitCloudSigmaChangesWithoutBindings(t *testing.T) {
-	registry, err := cloudsigma.LoadRegistry("", cloudsigma.RegistryOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The store is not touched, so an unconfigured deployment gains no collection.
-	if svc, err := InitCloudSigmaChanges(context.Background(), nil, registry); svc != nil || err != nil {
-		t.Fatalf("got %v, %v", svc, err)
 	}
 }

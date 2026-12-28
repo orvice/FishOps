@@ -130,11 +130,13 @@ func (a *StaticAssignment) String() string { return "cloudsigma.StaticAssignment
 func (a *StaticAssignment) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, a.String()) }
 
 // PrepareStaticIPv4 reads the current definition and returns the edit that points
-// its single public NIC at ipv4, changing nothing else.
+// its single public NIC at ipv4, changing nothing else. It refuses a definition
+// whose InstanceState.Layout is not the expected one.
 //
 // The whole definition is sent back because an edit replaces it: a NIC that is
 // missing from the list is deleted, and a drive that is missing is detached.
-func (t *ChangeTarget) PrepareStaticIPv4(ctx context.Context, ipv4 string) (*StaticAssignment, error) {
+// CloudSigma has no conditional edit, so send it right away.
+func (t *ChangeTarget) PrepareStaticIPv4(ctx context.Context, ipv4, layout string) (*StaticAssignment, error) {
 	const op = "prepare_static_ipv4"
 	address := net.ParseIP(strings.TrimSpace(ipv4)).To4()
 	if address == nil {
@@ -154,6 +156,9 @@ func (t *ChangeTarget) PrepareStaticIPv4(ctx context.Context, ipv4 string) (*Sta
 	if !strings.EqualFold(server.Status, InstanceStopped) {
 		// CloudSigma answers 200 and ignores a NIC change on a running server.
 		return nil, newError(KindUnconfirmed, op, 0, "the instance must be stopped before its NIC can change")
+	}
+	if layoutOf(server) != layout {
+		return nil, newError(KindUnconfirmed, op, 0, "the instance's NICs or drives have changed")
 	}
 	if !hasOnePublicNIC(server) {
 		return nil, newError(KindUnconfirmed, op, 0, "the instance must have exactly one public NIC")

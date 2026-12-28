@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orvice/FishOps/internal/bootstrap"
 	"github.com/orvice/FishOps/internal/cloudsigma"
 	"github.com/orvice/FishOps/internal/cloudsigma/change"
 	"github.com/orvice/FishOps/internal/cloudsigma/cloudsigmatest"
@@ -41,6 +42,9 @@ func sampleChange(id, server, key, instance string, at time.Time) change.Operati
 func TestCloudSigmaChangeStoreRules(t *testing.T) {
 	st, ctx := newChangeStore(t), context.Background()
 	at := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+	if open, err := st.HasOpenCloudSigmaChange(ctx); open || err != nil {
+		t.Fatalf("empty collection: open=%v, %v", open, err)
+	}
 	first := sampleChange("c1", "srv-1", "key-1", "i-1", at)
 	if err := st.CreateCloudSigmaChange(ctx, first); err != nil {
 		t.Fatal(err)
@@ -94,6 +98,35 @@ func TestCloudSigmaChangeStoreRules(t *testing.T) {
 	}
 	if page, next, err = st.ListCloudSigmaChanges(ctx, "srv-1", 2, next); err != nil || len(page) != 1 || page[0].ID != "c1" || next != "" {
 		t.Fatalf("last page = %d entries next=%q %v", len(page), next, err)
+	}
+}
+
+// Removing the binding must not hide a change that is still open.
+func TestOpenCloudSigmaChangeSurvivesARemovedBinding(t *testing.T) {
+	st, ctx := newChangeStore(t), context.Background()
+	registry, err := cloudsigma.LoadRegistry("", cloudsigma.RegistryOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc, err := bootstrap.InitCloudSigmaChanges(ctx, st, registry); svc != nil || err != nil {
+		t.Fatalf("nothing bound and nothing open: %v, %v", svc, err)
+	}
+	op := sampleChange("c1", "srv-1", "key-1", "i-1", time.Now().Add(-time.Minute))
+	op.Phase = change.PhaseStart
+	if err := st.CreateCloudSigmaChange(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := bootstrap.InitCloudSigmaChanges(ctx, st, registry)
+	if svc == nil || err != nil {
+		t.Fatalf("open change: %v, %v", svc, err)
+	}
+	svc.RunOnce(ctx)
+	got, err := svc.Get(ctx, "srv-1", "c1")
+	if err != nil || got.Status != change.StatusNeedsAttention || got.Code != change.CodeBindingChanged {
+		t.Fatalf("change = %s/%s, %v", got.Status, got.Code, err)
+	}
+	if _, err := svc.Close(ctx, "srv-1", "c1", "admin@example.com"); err != nil {
+		t.Fatalf("close: %v", err)
 	}
 }
 

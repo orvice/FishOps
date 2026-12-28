@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
 
 const (
@@ -20,8 +22,11 @@ const (
 
 var _ change.Store = (*MongoStore)(nil)
 
+// cloudSigmaChanges asks for majority writes whatever the deployment's default is:
+// a dispatching mark lost in a failover would let a request already sent go
+// unnoticed.
 func (s *MongoStore) cloudSigmaChanges() *mongo.Collection {
-	return s.database.Collection("cloudsigma_changes")
+	return s.database.Collection("cloudsigma_changes", options.Collection().SetWriteConcern(writeconcern.Majority()))
 }
 
 // EnsureCloudSigmaChangeIndexes creates the indexes of cloudsigma_changes. The
@@ -87,6 +92,15 @@ func (s *MongoStore) FindCloudSigmaChangeInFlight(ctx context.Context, region cl
 	return s.findCloudSigmaChange(ctx, bson.M{
 		"region": region, "instance_uuid": instanceUUID, "status": bson.M{"$in": change.InFlightStatuses},
 	})
+}
+
+// HasOpenCloudSigmaChange reports whether any change has not finished.
+func (s *MongoStore) HasOpenCloudSigmaChange(ctx context.Context) (bool, error) {
+	_, err := s.findCloudSigmaChange(ctx, bson.M{"status": bson.M{"$in": change.InFlightStatuses}})
+	if errors.Is(err, change.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // ListCloudSigmaChanges implements change.Store.

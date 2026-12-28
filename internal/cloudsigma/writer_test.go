@@ -32,6 +32,15 @@ func newWriterEnv(t *testing.T, settings ChangeSettings) (*cloudsigmatest.Simula
 	return sim, target
 }
 
+func layoutNow(t *testing.T, target *ChangeTarget) string {
+	t.Helper()
+	state, err := target.Instance(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Layout
+}
+
 func mustResolver(t *testing.T, f cloudsigmatest.Fixture) CredentialResolver {
 	t.Helper()
 	resolver, err := NewEnvCredentialResolver("clark-test")
@@ -139,7 +148,7 @@ func TestReadOnlyBindingRefusesDisruptiveWrites(t *testing.T) {
 	}
 	sim.Own(staticTarget, "7274", "active", "")
 	sim.ForceStatus("stopped")
-	assignment, err := target.PrepareStaticIPv4(context.Background(), staticTarget)
+	assignment, err := target.PrepareStaticIPv4(context.Background(), staticTarget, layoutNow(t, target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +165,7 @@ func TestReadOnlyBindingRefusesDisruptiveWrites(t *testing.T) {
 
 func TestStaticAssignmentChangesOnlyThePublicAddress(t *testing.T) {
 	sim, target := newWriterEnv(t, ChangeSettings{Enabled: true})
-	if _, err := target.PrepareStaticIPv4(context.Background(), staticTarget); err == nil {
+	if _, err := target.PrepareStaticIPv4(context.Background(), staticTarget, layoutNow(t, target)); err == nil {
 		t.Fatal("a running instance must not be edited: CloudSigma would ignore the change")
 	}
 	sim.ForceStatus("stopped")
@@ -165,7 +174,10 @@ func TestStaticAssignmentChangesOnlyThePublicAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assignment, err := target.PrepareStaticIPv4(context.Background(), staticTarget)
+	if _, err := target.PrepareStaticIPv4(context.Background(), staticTarget, "another layout"); err == nil {
+		t.Fatal("a definition that differs from the expected one must not be edited")
+	}
+	assignment, err := target.PrepareStaticIPv4(context.Background(), staticTarget, state.Layout)
 	if err != nil {
 		t.Fatal(err)
 	}

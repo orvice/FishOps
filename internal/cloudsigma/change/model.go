@@ -110,8 +110,17 @@ type Write struct {
 	HTTPStatus   int        `bson:"http_status,omitempty"`
 	Reason       Code       `bson:"reason,omitempty"`
 	AuthorizedBy string     `bson:"authorized_by"`
+	// Attempts counts the times it was dispatched, and Attempt identifies the last.
+	Attempts     int        `bson:"attempts,omitempty"`
+	Attempt      string     `bson:"attempt,omitempty"`
 	DispatchedAt *time.Time `bson:"dispatched_at,omitempty"`
 	SettledAt    *time.Time `bson:"settled_at,omitempty"`
+}
+
+// sendable reports whether sending the write cannot repeat an effect. A refused
+// start had none; a refused shutdown or edit is not wanted again.
+func (w *Write) sendable() bool {
+	return w.State == WritePending || w.State == WriteNotSent || (w.Kind == WriteStart && w.State == WriteRejected)
 }
 
 // CheckKind is one separately recorded verification.
@@ -214,6 +223,7 @@ const (
 	CodeStartRejected        Code = "start_rejected"
 	CodeStartNotSent         Code = "start_not_sent"
 	CodeStartUnconfirmed     Code = "start_unconfirmed"
+	CodeStoppedAgain         Code = "stopped_after_start"
 	CodeAddressUnreadable    Code = "address_unreadable"
 	CodeAddressUnexpected    Code = "address_unexpected"
 	CodeChecksFailed         Code = "checks_failed"
@@ -253,7 +263,10 @@ type Operation struct {
 	PrevMode   cloudsigma.AssignmentMode `bson:"previous_mode"`
 	TargetIP   string                    `bson:"target_ip,omitempty"`
 	ResultIP   string                    `bson:"result_ip,omitempty"`
-	Layout     string                    `bson:"layout"`
+	// Layout is the NICs and drives this change may start the instance with.
+	// ObservedLayout is what the last read showed.
+	Layout         string `bson:"layout"`
+	ObservedLayout string `bson:"observed_layout,omitempty"`
 
 	Actor            string            `bson:"actor"`
 	Reason           string            `bson:"reason,omitempty"`
@@ -327,5 +340,8 @@ var (
 	// ErrNotRecoverable is returned when an operation is not in a state the
 	// requested action applies to.
 	ErrNotRecoverable = errors.New("the change is not in a state that allows this action")
-	ErrInvalidRequest = errors.New("invalid change request")
+	// ErrDefinitionChanged is returned instead of starting an instance whose NICs or
+	// drives differ from what the person was shown.
+	ErrDefinitionChanged = errors.New("the instance's NICs or drives have changed; review them and try again")
+	ErrInvalidRequest    = errors.New("invalid change request")
 )

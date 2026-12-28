@@ -13,10 +13,18 @@ import (
 )
 
 // InitCloudSigmaChanges builds the controlled address change for the bound
-// instances. It returns nil when none is bound.
+// instances. It returns nil when none is bound, unless a change was left open: its
+// instance may be down, so it has to stay visible.
 func InitCloudSigmaChanges(ctx context.Context, st *store.MongoStore, registry *cloudsigma.Registry) (*change.Service, error) {
 	if !registry.Enabled() {
-		return nil, nil
+		open, err := st.HasOpenCloudSigmaChange(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("look for open cloudsigma changes: %w", err)
+		}
+		if !open {
+			return nil, nil
+		}
+		slog.Warn("a cloudsigma change is open but its binding is gone; restore the binding or close the change")
 	}
 	if err := st.EnsureCloudSigmaChangeIndexes(ctx); err != nil {
 		return nil, fmt.Errorf("ensure cloudsigma change indexes: %w", err)

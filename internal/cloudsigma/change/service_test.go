@@ -43,6 +43,9 @@ type memoryStore struct {
 	ops map[string]Operation
 	// failUpdates makes the next updates fail, as an unreachable database would.
 	failUpdates int
+	// afterUpdate runs once an update is applied. Its error is what the caller
+	// sees, as when a connection drops before the answer arrives.
+	afterUpdate func(Operation) error
 }
 
 func clone(op Operation) Operation {
@@ -117,6 +120,9 @@ func (m *memoryStore) UpdateCloudSigmaChange(_ context.Context, op Operation) er
 	}
 	op.Version++
 	m.ops[op.ID] = clone(op)
+	if m.afterUpdate != nil {
+		return m.afterUpdate(clone(op))
+	}
 	return nil
 }
 
@@ -572,11 +578,9 @@ func TestUnknownAnswersAreObservedNotRepeated(t *testing.T) {
 	t.Run("start confirmed from the console", func(t *testing.T) {
 		e := newEnv(t)
 		e.sim.NextDynamic(freshIP)
-		e.sim.FailNext(start, cloudsigmatest.Fault{Status: 403})
+		e.sim.FailNext(start, cloudsigmatest.Fault{Drop: true})
 		id := e.submit(request(ModeRenewDynamic, "", currentIP)).ID
-		if op := e.until(id, attention); op.Code != CodeStartRejected {
-			t.Fatalf("code = %s", op.Code)
-		}
+		e.until(id, attention)
 		e.sim.ForceStatus("running")
 		if op := e.until(id, finished); op.Status != StatusSucceeded {
 			t.Fatalf("op = %s", op.Status)
@@ -681,7 +685,7 @@ func TestRestartAtEveryStep(t *testing.T) {
 							case WriteShutdown:
 								cloud.Shutdown(ctx)
 							case WriteAssign:
-								assignment, err := cloud.PrepareStaticIPv4(ctx, heldIP)
+								assignment, err := cloud.PrepareStaticIPv4(ctx, heldIP, op.Layout)
 								if err != nil {
 									t.Fatal(err)
 								}
@@ -770,7 +774,7 @@ func TestDisablingChangesMidwayStillStarts(t *testing.T) {
 	id := e.submit(request(ModeSwitchStatic, heldIP, currentIP)).ID
 	e.until(id, func(op Operation) bool { return op.Phase == PhaseAssign })
 	e.svc = e.service(false)
-	if op := e.until(id, finished); op.Status != StatusUnchanged || op.Code != CodeAssignNotSent {
+	if op := e.until(id, finished); op.Status != StatusUnchanged || op.Code != CodeChangeDisabled {
 		t.Fatalf("op = %s code=%s", op.Status, op.Code)
 	}
 	e.wantWrites(shutdown, start)

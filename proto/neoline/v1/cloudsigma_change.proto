@@ -109,6 +109,8 @@ message CloudSigmaChangeWrite {
   string reason = 4;
   string authorized_by = 5;
   google.protobuf.Timestamp dispatched_at = 6;
+  // How often it was sent. Above one only when earlier attempts had no effect.
+  int32 attempts = 7;
 }
 
 message CloudSigmaChangeCheck {

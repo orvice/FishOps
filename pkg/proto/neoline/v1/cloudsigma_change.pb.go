@@ -596,11 +596,13 @@ type CloudSigmaChangeWrite struct {
 	// shutdown, assign or start.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// pending, dispatching, accepted, rejected, not_sent, unknown or skipped.
-	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	HttpStatus    int32                  `protobuf:"varint,3,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
-	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	AuthorizedBy  string                 `protobuf:"bytes,5,opt,name=authorized_by,json=authorizedBy,proto3" json:"authorized_by,omitempty"`
-	DispatchedAt  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=dispatched_at,json=dispatchedAt,proto3" json:"dispatched_at,omitempty"`
+	State        string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	HttpStatus   int32                  `protobuf:"varint,3,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
+	Reason       string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	AuthorizedBy string                 `protobuf:"bytes,5,opt,name=authorized_by,json=authorizedBy,proto3" json:"authorized_by,omitempty"`
+	DispatchedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=dispatched_at,json=dispatchedAt,proto3" json:"dispatched_at,omitempty"`
+	// How often it was sent. Above one only when earlier attempts had no effect.
+	Attempts      int32 `protobuf:"varint,7,opt,name=attempts,proto3" json:"attempts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -675,6 +677,13 @@ func (x *CloudSigmaChangeWrite) GetDispatchedAt() *timestamppb.Timestamp {
 		return x.DispatchedAt
 	}
 	return nil
+}
+
+func (x *CloudSigmaChangeWrite) GetAttempts() int32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
 }
 
 type CloudSigmaChangeCheck struct {
@@ -1667,7 +1676,7 @@ const file_neoline_v1_cloudsigma_change_proto_rawDesc = "" +
 	"\x06target\x18\x06 \x01(\v2\".neoline.v1.CloudSigmaChangeTargetR\x06target\x12@\n" +
 	"\brollback\x18\a \x01(\v2$.neoline.v1.CloudSigmaChangeRollbackR\brollback\x12@\n" +
 	"\bsettings\x18\b \x01(\v2$.neoline.v1.CloudSigmaChangeSettingsR\bsettings\x12h\n" +
-	"\x19required_acknowledgements\x18\t \x03(\x0e2+.neoline.v1.CloudSigmaChangeAcknowledgementR\x18requiredAcknowledgements\"\xe0\x01\n" +
+	"\x19required_acknowledgements\x18\t \x03(\x0e2+.neoline.v1.CloudSigmaChangeAcknowledgementR\x18requiredAcknowledgements\"\xfc\x01\n" +
 	"\x15CloudSigmaChangeWrite\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1f\n" +
@@ -1675,7 +1684,8 @@ const file_neoline_v1_cloudsigma_change_proto_rawDesc = "" +
 	"httpStatus\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12#\n" +
 	"\rauthorized_by\x18\x05 \x01(\tR\fauthorizedBy\x12?\n" +
-	"\rdispatched_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fdispatchedAt\"\x98\x01\n" +
+	"\rdispatched_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fdispatchedAt\x12\x1a\n" +
+	"\battempts\x18\a \x01(\x05R\battempts\"\x98\x01\n" +
 	"\x15CloudSigmaChangeCheck\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +

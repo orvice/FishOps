@@ -219,15 +219,15 @@ func TestCloudSigmaChangeOverTheAPI(t *testing.T) {
 		}
 	}
 
-	// The start is refused by CloudSigma, so a person has to act.
-	sim.FailNext(cloudsigmatest.WriteStart, cloudsigmatest.Fault{Status: 403})
+	// The answer to the start is lost and it did not work, so a person has to act.
+	sim.FailNext(cloudsigmatest.WriteStart, cloudsigmatest.Fault{Drop: true})
 	submitted, err := client.SubmitCloudSigmaChange(ctx, asRole(store.RoleAdmin, submitMessage()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := submitted.Msg.Change.OperationId
 	run := func() *pb.CloudSigmaChange {
-		for range 12 {
+		for range 25 {
 			svc.RunOnce(ctx)
 			*now = now.Add(30 * time.Second)
 		}
@@ -238,7 +238,7 @@ func TestCloudSigmaChangeOverTheAPI(t *testing.T) {
 		return got.Msg.Change
 	}
 	stuck := run()
-	if stuck.Status != pb.CloudSigmaChangeStatus_CLOUD_SIGMA_CHANGE_STATUS_NEEDS_ATTENTION || stuck.Code != "start_rejected" || !stuck.CanStart || stuck.InstanceStatus != "stopped" {
+	if stuck.Status != pb.CloudSigmaChangeStatus_CLOUD_SIGMA_CHANGE_STATUS_NEEDS_ATTENTION || stuck.Code != "start_unconfirmed" || !stuck.CanStart || stuck.InstanceStatus != "stopped" {
 		t.Fatalf("change = %v", stuck)
 	}
 	if _, err := client.RecoverCloudSigmaChange(ctx, asRole(store.RoleAdmin, &pb.RecoverCloudSigmaChangeRequest{ServerId: "srv-1", OperationId: id})); connect.CodeOf(err) != connect.CodeInvalidArgument {
