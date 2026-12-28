@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/orvice/FishOps/internal/iprotation"
 	"gopkg.in/yaml.v3"
 )
 
@@ -17,7 +21,7 @@ import (
 //
 // The configuration is deliberately closed. A binding file can express a server
 // id, a region, an instance uuid, a credential reference, an optional expected
-// address, and an enabled flag. It cannot express a credential, an API URL, a
+// address, an enabled flag, and the change settings. It cannot express a credential, an API URL, a
 // username, a password, or any other field: the decoder rejects unknown keys, so a
 // hand-written file with a "password" or "api_url" entry fails to load instead of
 // being silently ignored.
@@ -60,7 +64,57 @@ type BindingEntry struct {
 	// Enabled gates the binding. A binding is disabled unless this is explicitly
 	// true, which keeps a half-written entry from becoming live by accident.
 	Enabled bool `yaml:"enabled"`
+	// Change opts the instance into the controlled address change. Omitted means
+	// the instance is read-only.
+	Change ChangeSettings `yaml:"change"`
 }
+
+// ChangeSettings is the per-instance part of the controlled address change.
+type ChangeSettings struct {
+	// Enabled allows a confirmed change to stop the instance. The default is
+	// false, and no request parameter can turn it on.
+	Enabled bool `yaml:"enabled"`
+	// DDNSHostname must resolve to the instance's address after the change.
+	DDNSHostname string `yaml:"ddns_hostname"`
+	// TLSEndpoint is a host or host:port whose certificate the instance itself
+	// must present. The connection goes straight to the instance's address.
+	TLSEndpoint string `yaml:"tls_endpoint"`
+	// VerifyHTTPSURL is the business endpoint that must answer 2xx.
+	VerifyHTTPSURL string `yaml:"verify_https_url"`
+}
+
+// TLSTarget splits TLSEndpoint into the certificate name and the port, which is 0
+// when it is not a valid port.
+func (c ChangeSettings) TLSTarget() (host string, port uint16) {
+	host, rawPort, err := net.SplitHostPort(c.TLSEndpoint)
+	if err != nil {
+		return c.TLSEndpoint, 443
+	}
+	parsed, err := strconv.ParseUint(rawPort, 10, 16)
+	if err != nil {
+		return host, 0
+	}
+	return host, uint16(parsed)
+}
+
+func (c ChangeSettings) validate() error {
+	if c.DDNSHostname != "" && !hostnamePattern.MatchString(c.DDNSHostname) {
+		return errors.New("change.ddns_hostname must be a DNS name")
+	}
+	if c.TLSEndpoint != "" {
+		if host, port := c.TLSTarget(); !hostnamePattern.MatchString(host) || port == 0 {
+			return errors.New("change.tls_endpoint must be a DNS name with an optional port")
+		}
+	}
+	if c.VerifyHTTPSURL != "" {
+		if _, err := iprotation.ValidateVerificationURL(c.VerifyHTTPSURL); err != nil {
+			return errors.New("change.verify_https_url must be an https URL without credentials")
+		}
+	}
+	return nil
+}
+
+var hostnamePattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Registry is the validated set of enabled bindings, keyed by server id. It is
 // safe for concurrent use and immutable after construction.
@@ -72,6 +126,9 @@ type Registry struct {
 	// services is keyed by server id. Building them eagerly means a
 	// misconfiguration surfaces at startup rather than on the first request.
 	services map[string]*ReadOnlyService
+	// targets holds the change-capable view of the same instances. Whether one
+	// may be changed is decided by its ChangeSettings.
+	targets map[string]*ChangeTarget
 	// summaries is the redacted view of each binding, for diagnostics and for a
 	// future "list bindings" surface. It never carries the credential reference.
 	summaries map[string]BindingSummary
@@ -182,6 +239,7 @@ func ParseRegistry(raw []byte, opts RegistryOptions) (*Registry, error) {
 
 	registry := &Registry{
 		services:  make(map[string]*ReadOnlyService, len(file.Bindings)),
+		targets:   make(map[string]*ChangeTarget, len(file.Bindings)),
 		summaries: make(map[string]BindingSummary, len(file.Bindings)),
 		enabled:   true,
 	}
@@ -202,6 +260,9 @@ func ParseRegistry(raw []byte, opts RegistryOptions) (*Registry, error) {
 			return nil, fmt.Errorf("cloudsigma: binding %d: duplicate server_id %q", index, binding.ServerID)
 		}
 		seen[binding.ServerID] = struct{}{}
+		if err := entry.Change.validate(); err != nil {
+			return nil, fmt.Errorf("cloudsigma: binding %d: %w", index, err)
+		}
 
 		// The summary is recorded for every entry so diagnostics can show a parked
 		// binding. The service is built only for an enabled one, which is what
@@ -226,6 +287,11 @@ func ParseRegistry(raw []byte, opts RegistryOptions) (*Registry, error) {
 			return nil, fmt.Errorf("cloudsigma: binding %d: %w", index, err)
 		}
 		registry.services[binding.ServerID] = service
+		target, err := newChangeTarget(client, nil, entry.Change)
+		if err != nil {
+			return nil, fmt.Errorf("cloudsigma: binding %d: %w", index, err)
+		}
+		registry.targets[binding.ServerID] = target
 	}
 
 	return registry, nil
@@ -295,6 +361,7 @@ func registeredRefs(resolver CredentialResolver) map[string]struct{} {
 func disabledRegistry() *Registry {
 	return &Registry{
 		services:  map[string]*ReadOnlyService{},
+		targets:   map[string]*ChangeTarget{},
 		summaries: map[string]BindingSummary{},
 		enabled:   false,
 	}
@@ -319,6 +386,20 @@ func (r *Registry) Service(serverID string) (*ReadOnlyService, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnboundInstance, strings.TrimSpace(serverID))
 	}
 	return service, nil
+}
+
+// ChangeTarget returns the change-capable view of an enabled binding. An unknown
+// or disabled server id yields the same errors as Service. The id must match
+// exactly, because callers go on to use it as a key elsewhere.
+func (r *Registry) ChangeTarget(serverID string) (*ChangeTarget, error) {
+	if !r.Enabled() {
+		return nil, ErrBindingsDisabled
+	}
+	target, ok := r.targets[serverID]
+	if !ok {
+		return nil, ErrUnboundInstance
+	}
+	return target, nil
 }
 
 // Summaries returns the redacted bindings sorted by server id. It omits the

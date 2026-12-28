@@ -10,12 +10,14 @@ import (
 	"connectrpc.com/connect"
 	"github.com/gin-gonic/gin"
 	"github.com/orvice/FishOps/internal/certmanager"
+	"github.com/orvice/FishOps/internal/cloudsigma/change"
 	"github.com/orvice/FishOps/internal/grafanawebhook"
 	"github.com/orvice/FishOps/internal/iphistory"
 	"github.com/orvice/FishOps/internal/iprotation/executor"
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/ophistory"
+	"github.com/orvice/FishOps/internal/registrar"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
 	"github.com/orvice/FishOps/internal/store"
 	"github.com/orvice/FishOps/pkg/proto/neoline/v1/neolinev1connect"
@@ -53,6 +55,14 @@ type Service struct {
 	ipRotationPolicySvc *ipRotationPolicyAdminService
 	// operationHistory backs the OperationHistoryService.
 	operationHistory *ophistory.Service
+	// cloudSigmaChanges backs the CloudSigmaChangeService. It is nil when no
+	// CloudSigma instance is bound.
+	cloudSigmaChanges *change.Service
+	// registrar backs the RegistrarService: registrar-side nameserver delegation.
+	// It is optional; without it every registrar procedure answers
+	// failed_precondition instead of an empty account list that would read as "no
+	// accounts configured".
+	registrar *registrar.Manager
 }
 
 // Option customises the Connect service at registration time. Options are
@@ -82,6 +92,14 @@ func WithKubernetes(svc *k8s.Service) Option {
 // accidentally widening access.
 func WithKubernetesClusterManager(manager *k8s.ClusterManager) Option {
 	return func(s *Service) { s.kubernetesClusters = manager }
+}
+
+// WithRegistrar attaches the registrar nameserver-delegation manager, enabling
+// the admin RegistrarService handlers. Without it every registrar procedure
+// answers failed_precondition, which is a precise answer; an empty account list
+// would read as "registrar management is configured and has no accounts".
+func WithRegistrar(manager *registrar.Manager) Option {
+	return func(s *Service) { s.registrar = manager }
 }
 
 // IPRotationPolicyDeps is the automation policy surface's wiring.
@@ -171,6 +189,10 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	mux.Handle(neolinev1connect.NewMonitorGroupServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewNotifyGroupServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewDNSProviderAccountServiceHandler(svc, handlerOpts))
+	// Registrar-side nameserver delegation. Admin-only and audited by the same
+	// interceptors as every other service; an unwired deployment answers
+	// failed_precondition rather than serving an empty account list.
+	mux.Handle(neolinev1connect.NewRegistrarServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateIssuerServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewManagedCertificateServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateAccessTokenServiceHandler(svc, handlerOpts))
@@ -186,6 +208,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// Read-only view over the operation records of other modules. Visible sources
 	// depend on the caller's role.
 	mux.Handle(neolinev1connect.NewOperationHistoryServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewCloudSigmaChangeServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewDataServiceHandler(svc, handlerOpts, connect.WithReadMaxBytes(16<<20)))
 	// Kubernetes cluster access. Mounted unconditionally: with no cluster
 	// configured the handlers answer "not configured", which is more useful to an

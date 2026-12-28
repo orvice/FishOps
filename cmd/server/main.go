@@ -20,6 +20,7 @@ import (
 	"github.com/orvice/FishOps/internal/bootstrap"
 	"github.com/orvice/FishOps/internal/certmanager"
 	"github.com/orvice/FishOps/internal/cloudsigma"
+	"github.com/orvice/FishOps/internal/cloudsigma/change"
 	"github.com/orvice/FishOps/internal/cloudsigmaapi"
 	"github.com/orvice/FishOps/internal/connectapi"
 	"github.com/orvice/FishOps/internal/grafanawebhook"
@@ -30,6 +31,7 @@ import (
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/mcpserver"
 	"github.com/orvice/FishOps/internal/ophistory"
+	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/scheduler"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
 	"github.com/orvice/FishOps/internal/sshjob"
@@ -76,7 +78,8 @@ type grafanaWebhookConfig struct {
 	MaxAlertsPerBatch int `yaml:"max_alerts_per_batch"`
 }
 
-// cloudSigmaConfig enables the CloudSigma Clark read-only surface. It is off
+// cloudSigmaConfig enables the CloudSigma Clark surfaces: the read-only preflight,
+// and the controlled address change for bindings that opt in to it. It is off
 // unless BindingsPath is set: the feature reaches an external supplier with a
 // protected credential, so an operator must opt in explicitly.
 //
@@ -208,11 +211,16 @@ func main() {
 
 	var mongoStore *store.MongoStore
 	var certRuntime *bootstrap.CertificateRuntime
+	var registrarMgr *registrar.Manager
 	var ipHistoryRuntime *bootstrap.IPHistoryRuntime
 	var certRunnerCancel context.CancelFunc
 	var sshRunner *nlssh.Runner
 	var sshJobs *sshjob.Manager
 	var cloudSigmaRegistry *cloudsigma.Registry
+	var cloudSigmaChanges *change.Service
+	// cloudSigmaChangesDone closes when the change loop returns, so teardown can
+	// wait for the answer of a request already sent before closing MongoDB.
+	cloudSigmaChangesDone := make(chan struct{})
 	var ipRotationExec *executor.Service
 	// ipRotationGuardSlot lets the executor be built before the automation engine
 	// that supplies its pre-dispatch guard. Until the engine fills it the slot
@@ -290,10 +298,14 @@ func main() {
 			connectapi.Register(r, apiStore, certRuntime.Manager, sshRunner, ipMgr, ipRotationExec,
 				connectapi.WithGrafanaAlertQuery(grafanaAlertQuery),
 				connectapi.WithOperationHistory(ophistory.New(mongoStore, sshJobStatus)),
+				connectapi.WithCloudSigmaChanges(cloudSigmaChanges),
 				connectapi.WithKubernetes(k8sService),
 				// The cluster-connection management surface. Admin-only, enforced
 				// both by the auth interceptor and by the domain manager.
 				connectapi.WithKubernetesClusterManager(k8sClusterManager),
+				// Registrar-side nameserver delegation. Admin-only, enforced by the
+				// auth interceptor and repeated in the manager's own calls.
+				connectapi.WithRegistrar(registrarMgr),
 				// The automation surface is wired only when it was enabled at
 				// startup. When it is absent every procedure answers
 				// failed_precondition rather than an empty policy list.
@@ -424,6 +436,10 @@ func main() {
 				if err != nil {
 					return fmt.Errorf("init cloudsigma: %w", err)
 				}
+				cloudSigmaChanges, err = bootstrap.InitCloudSigmaChanges(ctx, mongoStore, cloudSigmaRegistry)
+				if err != nil {
+					return fmt.Errorf("init cloudsigma changes: %w", err)
+				}
 				// Kubernetes cluster connections live in MongoDB and are managed
 				// from the Web console. The registry is built from the stored
 				// records at startup and hot-reloaded after every write, so adding,
@@ -498,6 +514,11 @@ func main() {
 					grafanaAlertScanner = mongoStore
 				}
 				certRuntime = bootstrap.InitCertificates(mongoStore, corelog.FromContext(context.Background()))
+				// Registrar-side nameserver delegation. It is always wired: the
+				// feature has no deployment configuration of its own (the API keys
+				// live in MongoDB), so "not configured" would only ever mean "no
+				// account saved yet", which is what the empty list already says.
+				registrarMgr = bootstrap.InitRegistrar(mongoStore, corelog.FromContext(context.Background()))
 				ipHistoryRuntime, err = bootstrap.InitIPHistory(bootstrap.IPHistoryConfig{
 					Enabled:                  appCfg.IPHistory.Enabled,
 					RetentionDays:            appCfg.IPHistory.RetentionDays,
@@ -610,6 +631,12 @@ func main() {
 				} else {
 					close(ipRotationDone)
 				}
+				go func() {
+					defer close(cloudSigmaChangesDone)
+					if cloudSigmaChanges != nil {
+						cloudSigmaChanges.Run(schedCtx)
+					}
+				}()
 				// The automation consumer is a separate worker on its own schedule.
 				// It reads recorded events and submits through the executor; it is
 				// never on the webhook HTTP path, so a slow policy, notifier or
@@ -687,6 +714,11 @@ func main() {
 				case <-ipRotationDone:
 				case <-time.After(70 * time.Second):
 					log.Println("ip rotation executor shutdown timed out")
+				}
+				select {
+				case <-cloudSigmaChangesDone:
+				case <-time.After(90 * time.Second):
+					log.Println("cloudsigma change shutdown timed out")
 				}
 				// Wait for the archiver to drain and flush any buffered
 				// results before the process exits.

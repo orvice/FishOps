@@ -30,6 +30,7 @@ import { MonitorForm } from "@/components/monitor-form"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { CertificateAccessTokenPanel } from "@/components/certificate-access-token-panel"
 import { ServerIPHistoryPanel } from "@/components/server-ip-history-panel"
+import { CloudSigmaChangePanel } from "@/components/cloudsigma-change-panel"
 import { IPRotationPanel } from "@/components/ip-rotation-panel"
 import { ServerOperationHistoryPanel } from "@/components/server-operation-history-panel"
 import { TableSkeleton } from "@/components/table-skeleton"
@@ -411,7 +412,10 @@ export function ServerDetailPage() {
             />
           </TabsContent>
         )}
-        <TabsContent value="ip-rotation">
+        <TabsContent value="ip-rotation" className="flex flex-col gap-4">
+          {user?.role === "admin" && (
+            <CloudSigmaChangePanel key={serverId} serverId={serverId} />
+          )}
           <IPRotationPanel
             serverId={serverId}
             canView={canViewRotation}

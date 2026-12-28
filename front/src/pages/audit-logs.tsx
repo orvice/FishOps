@@ -83,6 +83,12 @@ const actionLabels: Record<string, string> = {
   list_cluster_connections: "列出集群连接",
   get_cluster_connection: "读取集群连接详情",
   parse_kubeconfig_contexts: "解析 kubeconfig Context",
+  // Registrar nameserver delegation. `execute` is the act that changes the
+  // registry; `cancel` only voids a plan that was never sent, so labelling it as a
+  // delete would misdescribe it.
+  execute: "执行变更",
+  preflight: "准备/预检",
+  cancel: "取消计划",
 }
 
 const resourceTypeLabels: Record<string, string> = {
@@ -97,6 +103,7 @@ const resourceTypeLabels: Record<string, string> = {
   settings: "settings",
   auth: "auth",
   kubernetes_cluster: "Kubernetes",
+  registrar: "注册商",
 }
 
 // The Kubernetes audit metadata keys the server writes. They are a contract

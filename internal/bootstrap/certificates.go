@@ -1,5 +1,5 @@
-// Package bootstrap wires certificate-management runtime components for the
-// FishOps server entrypoint.
+// Package bootstrap wires certificate-management and registrar runtime
+// components for the FishOps server entrypoint.
 package bootstrap
 
 import (
@@ -10,6 +10,7 @@ import (
 	corelog "butterfly.orx.me/core/log"
 	"github.com/orvice/FishOps/internal/certmanager"
 	"github.com/orvice/FishOps/internal/certnotify"
+	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/store"
 )
 
@@ -21,6 +22,9 @@ func EnsureCertificateIndexes(ctx context.Context, mongoStore *store.MongoStore)
 	}
 	if err := mongoStore.EnsureDNSProviderAccountIndexes(ctx); err != nil {
 		return fmt.Errorf("ensure dns provider account indexes: %w", err)
+	}
+	if err := mongoStore.EnsureRegistrarIndexes(ctx); err != nil {
+		return fmt.Errorf("ensure registrar indexes: %w", err)
 	}
 	if err := mongoStore.EnsureCertificateIssuerIndexes(ctx); err != nil {
 		return fmt.Errorf("ensure certificate issuer indexes: %w", err)
@@ -68,4 +72,18 @@ func (r *CertificateRuntime) StartBackground(ctx context.Context, reconcilerDone
 		reconciler.Start(ctx)
 		close(reconcilerDone)
 	}()
+}
+
+// InitRegistrar constructs the registrar nameserver-delegation manager over the
+// Porkbun API client. The client is stateless: credentials are read from the
+// store per call and never cached in memory beyond the request.
+func InitRegistrar(mongoStore *store.MongoStore, logger *slog.Logger) *registrar.Manager {
+	if logger == nil {
+		logger = corelog.FromContext(context.Background())
+	}
+	client := registrar.NewPorkbunClient(nil)
+	client.SetLogger(logger.With("component", "registrar", "registrar", "porkbun"))
+	mgr := registrar.NewManager(mongoStore, client)
+	mgr.SetLogger(logger.With("component", "registrar"))
+	return mgr
 }

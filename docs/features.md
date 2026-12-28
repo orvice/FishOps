@@ -273,6 +273,49 @@ Down > Critical > Warning > Unknown > Healthy
 
 详见 [CloudSigma Clark 只读接入与 PH1 预检](./cloudsigma-readonly-preflight.md)。
 
+## CloudSigma 受控换 IP
+
+### 目标
+
+在人工授权的维护窗口内，为已绑定的 CloudSigma 实例更换公网 IPv4，并把停机的实例可靠地带回来。**默认关闭**，尚未对真实 Clark 验证。
+
+### 功能点
+
+- 两种方式：重启以重新分配动态地址（可能不变）；切换到账号已订阅且空闲的静态地址。不购买地址
+- 不满足条件时只显示原因：实例未启用变更、有临时盘或无法排除、身份或订阅存疑、目标地址不可用、同时启用了 HTTP 换 IP 等
+- 提交前逐项确认停机、费用、能否换回原地址、带外访问，并设定 5–240 分钟的维护窗口；提交时和关机前各重新检查一次
+- 逐步落库：正常关机 → 修改网卡并回读确认 → 开机 → 逐项验证。进程重启后从中断处继续
+- 可能已送达的请求不重发，只读取实例状态判断；不强制断电
+- 窗口到期或关闭开关后不再关机或改地址，但已停机的实例仍会开机
+- 分别记录公网 IP、DDNS、实例证书、业务 HTTPS 四项结果；未配置的检查显示为未验证
+- 只有原地址仍在订阅中且空闲时，才显示可以换回
+- 需要人工处理时持续观察实例，支持「再启动一次」和「结束这次操作」；在控制台开机后自动继续
+- 仅管理员可用（页面与 `CloudSigmaChangeService`），无 MCP 工具，不接告警策略
+
+详见 [CloudSigma 受控换 IP 与恢复](./cloudsigma-controlled-change.md)。
+
+## 注册商 Nameserver 委派管理
+
+**状态：** 已实现（Porkbun）
+
+在注册商侧读取域名与当前 Nameserver，并在人工确认差异后替换 Nameserver 集合。首版只支持 Porkbun，
+且只做委派，不管理 A、AAAA、CNAME 等解析记录。
+
+- 凭据：`RegistrarAccount` 保存 Porkbun API Key 与 Secret，保存前调用 `/ping` 校验；读取接口只返回
+  `api_key_configured` / `secret_api_key_configured` 布尔值，响应、日志与审计均不含明文。
+- 读取：列出账户下的域名（含到期时间与 API Access 状态），并按域名实时读取注册局侧的 Nameserver。
+  Nameserver 按集合处理，顺序不影响比较。
+- 写入：`Prepare` 只读取并保存计划（15 分钟过期），控制台展示域名、当前集合、目标集合与逐条新增/移除；
+  取消即作废计划且不访问注册商；`Apply` 原子消费计划后写入计划中记录的目标集合。
+- 核对：提交后必定重新读取。结论区分 `APPLIED`、`APPLIED_READBACK_MISMATCH`、`APPLY_FAILED`、
+  `READBACK_FAILED`、`UNCONFIRMED`、`NO_CHANGE`；只有 `APPLIED` 的 `verified` 为 true。
+- 校验：域名与 Nameserver 在服务端按主机名规则校验，集合限制 2–12 项；非法值在访问注册商前被拒绝。
+- 失败分类：凭据无效、权限不足、域名不存在、限流、网络、注册商错误、响应无法解析分别映射到不同的
+  Connect code，注册商原始 message 不透出。
+- 界面：`/registrar`（账户）与 `/registrar/domains`（域名与 Nameserver），仅 admin 可见，服务端独立强制。
+
+字段、状态机与测试覆盖见 [注册商 — 域名 Nameserver 委派管理](./registrar-nameservers.md)。
+
 ## Server 操作历史
 
 **状态：** 已实现

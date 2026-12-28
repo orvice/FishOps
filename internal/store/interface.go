@@ -49,6 +49,17 @@ type Store interface {
 	UpdateDNSProviderAccount(ctx context.Context, id string, account DNSProviderAccount) (DNSProviderAccount, error)
 	DeleteDNSProviderAccount(ctx context.Context, id string) error
 
+	ListRegistrarAccounts(ctx context.Context, limit int64, pageToken string) ([]RegistrarAccount, string, error)
+	CreateRegistrarAccount(ctx context.Context, account RegistrarAccount) (RegistrarAccount, error)
+	GetRegistrarAccount(ctx context.Context, id string) (RegistrarAccount, error)
+	UpdateRegistrarAccount(ctx context.Context, id string, account RegistrarAccount) (RegistrarAccount, error)
+	DeleteRegistrarAccount(ctx context.Context, id string) error
+	CreateRegistrarNameserverConfirmation(ctx context.Context, c RegistrarNameserverConfirmation) (RegistrarNameserverConfirmation, error)
+	GetRegistrarNameserverConfirmation(ctx context.Context, id string) (RegistrarNameserverConfirmation, error)
+	ConsumeRegistrarNameserverConfirmation(ctx context.Context, id, confirmedBy string, now time.Time) (RegistrarNameserverConfirmation, error)
+	ReleaseRegistrarNameserverConfirmation(ctx context.Context, id string) error
+	CancelRegistrarNameserverConfirmation(ctx context.Context, id string, now time.Time) (bool, error)
+
 	ListCertificateIssuers(ctx context.Context, limit int64, pageToken string) ([]CertificateIssuer, string, error)
 	CreateCertificateIssuer(ctx context.Context, issuer CertificateIssuer) (CertificateIssuer, error)
 	GetCertificateIssuer(ctx context.Context, id string) (CertificateIssuer, error)
@@ -137,6 +148,7 @@ type Store interface {
 	EnsureGroupIndexes(ctx context.Context) error
 	EnsureNotifyGroupIndexes(ctx context.Context) error
 	EnsureDNSProviderAccountIndexes(ctx context.Context) error
+	EnsureRegistrarIndexes(ctx context.Context) error
 	EnsureCertificateIssuerIndexes(ctx context.Context) error
 	EnsureManagedCertificateIndexes(ctx context.Context) error
 	EnsureCertificateOperationIndexes(ctx context.Context) error
