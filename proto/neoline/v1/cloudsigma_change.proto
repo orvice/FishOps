@@ -1,0 +1,240 @@
+syntax = "proto3";
+
+package neoline.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/orvice/FishOps/pkg/proto/neoline/v1;neolinev1";
+
+// Enums cover what a client sends or must branch on. Facts that are only shown
+// are stable snake_case strings, listed in docs/cloudsigma-controlled-change.md;
+// clients display an unknown one as it is.
+
+enum CloudSigmaChangeMode {
+  CLOUD_SIGMA_CHANGE_MODE_UNSPECIFIED = 0;
+  // Restart an instance whose address is assigned at boot. CloudSigma may assign
+  // the same address again.
+  CLOUD_SIGMA_CHANGE_MODE_RENEW_DYNAMIC = 1;
+  // Point the instance at an address the account already holds. Nothing is bought.
+  CLOUD_SIGMA_CHANGE_MODE_SWITCH_STATIC = 2;
+}
+
+enum CloudSigmaChangeStatus {
+  CLOUD_SIGMA_CHANGE_STATUS_UNSPECIFIED = 0;
+  CLOUD_SIGMA_CHANGE_STATUS_RUNNING = 1;
+  // Waiting for a person. The instance may be down.
+  CLOUD_SIGMA_CHANGE_STATUS_NEEDS_ATTENTION = 2;
+  // The address changed and every configured check passed.
+  CLOUD_SIGMA_CHANGE_STATUS_SUCCEEDED = 3;
+  // The instance is back and healthy on its previous address.
+  CLOUD_SIGMA_CHANGE_STATUS_UNCHANGED = 4;
+  // The instance is back, but its address is unexpected or a check failed.
+  CLOUD_SIGMA_CHANGE_STATUS_SERVICE_UNRECOVERED = 5;
+  // Ended before the instance was touched.
+  CLOUD_SIGMA_CHANGE_STATUS_ABORTED = 6;
+  // Ended by a person while it needed attention.
+  CLOUD_SIGMA_CHANGE_STATUS_CLOSED = 7;
+}
+
+// CloudSigmaChangeAcknowledgement is one consequence the caller accepts.
+enum CloudSigmaChangeAcknowledgement {
+  CLOUD_SIGMA_CHANGE_ACKNOWLEDGEMENT_UNSPECIFIED = 0;
+  CLOUD_SIGMA_CHANGE_ACKNOWLEDGEMENT_DOWNTIME = 1;
+  CLOUD_SIGMA_CHANGE_ACKNOWLEDGEMENT_COST = 2;
+  CLOUD_SIGMA_CHANGE_ACKNOWLEDGEMENT_ROLLBACK_LIMITS = 3;
+  CLOUD_SIGMA_CHANGE_ACKNOWLEDGEMENT_OUT_OF_BAND_ACCESS = 4;
+}
+
+enum CloudSigmaChangeRecovery {
+  CLOUD_SIGMA_CHANGE_RECOVERY_UNSPECIFIED = 0;
+  // Send one more start to an instance that is stopped.
+  CLOUD_SIGMA_CHANGE_RECOVERY_START = 1;
+  // End the change without touching the instance.
+  CLOUD_SIGMA_CHANGE_RECOVERY_CLOSE = 2;
+}
+
+message CloudSigmaChangeSettings {
+  // False when the server has no CloudSigma binding; nothing else is set then.
+  bool configured = 1;
+  // False when the binding is read-only: a preflight still explains the state.
+  bool change_enabled = 2;
+  // What is checked after a change. Empty means that check is not configured.
+  string ddns_hostname = 3;
+  string tls_endpoint = 4;
+  string verify_https_host = 5;
+}
+
+// CloudSigmaChangeTarget is the account's hold on the requested address.
+message CloudSigmaChangeTarget {
+  string ipv4 = 1;
+  // Held through an active subscription.
+  bool owned = 2;
+  string subscription_status = 3;
+  string subscription_ends = 4;
+  bool auto_renew = 5;
+  // none, bound_instance or other_instance.
+  string holder = 6;
+}
+
+// CloudSigmaChangeRollback says whether the previous address could be assigned
+// again, as of checked_at. Only "available" may be shown as such.
+message CloudSigmaChangeRollback {
+  // available, unavailable, unknown or not_needed.
+  string state = 1;
+  string reason = 2;
+  google.protobuf.Timestamp checked_at = 3;
+}
+
+message CloudSigmaChangePlan {
+  // Empty exactly when the change may be submitted.
+  repeated string blocks = 1;
+  // Reasons of the read-only preflight behind a preflight_blocked block.
+  repeated string preflight_reasons = 2;
+  string instance_status = 3;
+  string current_ip = 4;
+  // dhcp, static, manual, unbound or unknown.
+  string assignment_mode = 5;
+  CloudSigmaChangeTarget target = 6;
+  CloudSigmaChangeRollback rollback = 7;
+  CloudSigmaChangeSettings settings = 8;
+  repeated CloudSigmaChangeAcknowledgement required_acknowledgements = 9;
+}
+
+message CloudSigmaChangeWrite {
+  // shutdown, assign or start.
+  string kind = 1;
+  // pending, dispatching, accepted, rejected, not_sent, unknown or skipped.
+  string state = 2;
+  int32 http_status = 3;
+  string reason = 4;
+  string authorized_by = 5;
+  google.protobuf.Timestamp dispatched_at = 6;
+}
+
+message CloudSigmaChangeCheck {
+  // address, ddns, tls or service.
+  string kind = 1;
+  // pending, passed, failed or not_configured.
+  string state = 2;
+  int32 attempts = 3;
+  google.protobuf.Timestamp checked_at = 4;
+}
+
+message CloudSigmaChange {
+  string operation_id = 1;
+  string server_id = 2;
+  CloudSigmaChangeMode mode = 3;
+  CloudSigmaChangeStatus status = 4;
+  // shutdown, await_stopped, assign, await_assigned, start, await_running, verify
+  // or done.
+  string phase = 5;
+  // Why the change ended or needs attention.
+  string code = 6;
+  string previous_ip = 7;
+  string target_ip = 8;
+  string result_ip = 9;
+  // unknown, changed, unchanged or unexpected.
+  string address_outcome = 10;
+  // The last status read from CloudSigma, and when.
+  string instance_status = 11;
+  google.protobuf.Timestamp observed_at = 12;
+  repeated CloudSigmaChangeWrite writes = 13;
+  repeated CloudSigmaChangeCheck checks = 14;
+  CloudSigmaChangeRollback rollback = 15;
+  string actor = 16;
+  string reason = 17;
+  // Until when the instance may still be shut down or edited. Starting it again
+  // is not limited by it.
+  google.protobuf.Timestamp authorized_until = 18;
+  string closed_by = 19;
+  google.protobuf.Timestamp created_at = 20;
+  google.protobuf.Timestamp finished_at = 21;
+  // Whether RecoverCloudSigmaChange accepts a start in this state.
+  bool can_start = 22;
+}
+
+message GetCloudSigmaChangeSettingsRequest {
+  string server_id = 1;
+}
+
+message GetCloudSigmaChangeSettingsResponse {
+  CloudSigmaChangeSettings settings = 1;
+}
+
+message PreflightCloudSigmaChangeRequest {
+  string server_id = 1;
+  CloudSigmaChangeMode mode = 2;
+  // Required for switch_static, empty for renew_dynamic.
+  string target_ip = 3;
+}
+
+message PreflightCloudSigmaChangeResponse {
+  CloudSigmaChangePlan plan = 1;
+}
+
+message SubmitCloudSigmaChangeRequest {
+  string server_id = 1;
+  CloudSigmaChangeMode mode = 2;
+  string target_ip = 3;
+  // The address the caller saw. A different live one refuses the change.
+  string expected_current_ip = 4;
+  // 8-128 characters of [A-Za-z0-9_-]. Repeating it returns the same change.
+  string idempotency_key = 5;
+  // Must contain every required acknowledgement.
+  repeated CloudSigmaChangeAcknowledgement acknowledgements = 6;
+  // Maintenance window, starting now. 300 to 14400, 1800 when zero.
+  uint32 window_seconds = 7;
+  string reason = 8;
+}
+
+message SubmitCloudSigmaChangeResponse {
+  CloudSigmaChange change = 1;
+  // True when the idempotency key had already been used for this change.
+  bool replayed = 2;
+}
+
+message GetCloudSigmaChangeRequest {
+  string server_id = 1;
+  string operation_id = 2;
+}
+
+message GetCloudSigmaChangeResponse {
+  CloudSigmaChange change = 1;
+}
+
+message ListCloudSigmaChangesRequest {
+  string server_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListCloudSigmaChangesResponse {
+  // Newest first.
+  repeated CloudSigmaChange changes = 1;
+  string next_page_token = 2;
+}
+
+message RecoverCloudSigmaChangeRequest {
+  string server_id = 1;
+  string operation_id = 2;
+  CloudSigmaChangeRecovery action = 3;
+}
+
+message RecoverCloudSigmaChangeResponse {
+  CloudSigmaChange change = 1;
+}
+
+// CloudSigmaChangeService runs the controlled public-IPv4 change of a CloudSigma
+// instance. Every method requires the admin role, and there is no MCP counterpart.
+service CloudSigmaChangeService {
+  rpc GetCloudSigmaChangeSettings(GetCloudSigmaChangeSettingsRequest) returns (GetCloudSigmaChangeSettingsResponse) {}
+  // Reads CloudSigma and records nothing.
+  rpc PreflightCloudSigmaChange(PreflightCloudSigmaChangeRequest) returns (PreflightCloudSigmaChangeResponse) {}
+  // Repeats the preflight and records the change, which then runs in the
+  // background.
+  rpc SubmitCloudSigmaChange(SubmitCloudSigmaChangeRequest) returns (SubmitCloudSigmaChangeResponse) {}
+  rpc GetCloudSigmaChange(GetCloudSigmaChangeRequest) returns (GetCloudSigmaChangeResponse) {}
+  rpc ListCloudSigmaChanges(ListCloudSigmaChangesRequest) returns (ListCloudSigmaChangesResponse) {}
+  // Acts on a change that needs attention.
+  rpc RecoverCloudSigmaChange(RecoverCloudSigmaChangeRequest) returns (RecoverCloudSigmaChangeResponse) {}
+}

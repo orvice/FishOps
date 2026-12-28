@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/gin-gonic/gin"
 	"github.com/orvice/FishOps/internal/certmanager"
+	"github.com/orvice/FishOps/internal/cloudsigma/change"
 	"github.com/orvice/FishOps/internal/grafanawebhook"
 	"github.com/orvice/FishOps/internal/iphistory"
 	"github.com/orvice/FishOps/internal/iprotation/executor"
@@ -53,6 +54,9 @@ type Service struct {
 	ipRotationPolicySvc *ipRotationPolicyAdminService
 	// operationHistory backs the OperationHistoryService.
 	operationHistory *ophistory.Service
+	// cloudSigmaChanges backs the CloudSigmaChangeService. It is nil when no
+	// CloudSigma instance is bound.
+	cloudSigmaChanges *change.Service
 }
 
 // Option customises the Connect service at registration time. Options are
@@ -186,6 +190,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// Read-only view over the operation records of other modules. Visible sources
 	// depend on the caller's role.
 	mux.Handle(neolinev1connect.NewOperationHistoryServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewCloudSigmaChangeServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewDataServiceHandler(svc, handlerOpts, connect.WithReadMaxBytes(16<<20)))
 	// Kubernetes cluster access. Mounted unconditionally: with no cluster
 	// configured the handlers answer "not configured", which is more useful to an

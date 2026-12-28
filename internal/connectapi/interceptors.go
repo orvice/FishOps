@@ -197,6 +197,11 @@ func requiresAdmin(procedure string) bool {
 	if service == "ServerIPHistoryService" {
 		return true
 	}
+	// Stopping a machine and reading a cloud account are both for admins, and most
+	// of these methods do not look mutating by name.
+	if service == "CloudSigmaChangeService" {
+		return true
+	}
 	// Decided per source by operationHistorySources, which is consulted first.
 	// Listed here so losing that check would narrow access, not widen it.
 	if service == "OperationHistoryService" {
@@ -403,8 +408,10 @@ func auditAction(procedure string) string {
 	// "paused" from "edited".
 	case method == "PauseIPRotationPolicy", method == "SetIPRotationGlobalPause":
 		return "pause"
-	case method == "PreflightIPRotation":
+	case method == "PreflightIPRotation", method == "PreflightCloudSigmaChange":
 		return "preflight"
+	case method == "SubmitCloudSigmaChange", method == "RecoverCloudSigmaChange":
+		return "execute"
 	case method == "UpsertIPRotationConfig", method == "SetIPRotationCurrentIP":
 		return "configure"
 	case method == "ExportConfig":
@@ -477,6 +484,8 @@ func auditResourceType(procedure string) string {
 		return "server_ip_history"
 	case "OperationHistoryService":
 		return "operation_history"
+	case "CloudSigmaChangeService":
+		return "cloudsigma_change"
 	case "KubernetesService":
 		return "kubernetes_cluster"
 	case "KubernetesClusterService":

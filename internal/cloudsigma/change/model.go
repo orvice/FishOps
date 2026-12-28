@@ -310,6 +310,13 @@ func (o *Operation) dispatching() *Write {
 	return nil
 }
 
+// CanStart reports whether a person may authorize one more start, going by the
+// last status read.
+func (o *Operation) CanStart() bool {
+	return o.Status == StatusNeedsAttention && (o.Phase == PhaseStart || o.Phase == PhaseAwaitRunning) &&
+		o.InstanceStatus == cloudsigma.InstanceStopped && o.dispatching() == nil
+}
+
 var (
 	ErrNotFound            = errors.New("cloudsigma change not found")
 	ErrInFlight            = errors.New("another change is in progress for this instance")

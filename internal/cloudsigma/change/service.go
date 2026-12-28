@@ -582,9 +582,6 @@ func (s *Service) RecoverStart(ctx context.Context, serverID, id, actor string) 
 	if err != nil {
 		return Operation{}, err
 	}
-	if op.Phase != PhaseStart && op.Phase != PhaseAwaitRunning {
-		return Operation{}, ErrNotRecoverable
-	}
 	target, err := s.targets.ChangeTarget(serverID)
 	if err != nil {
 		return Operation{}, err
@@ -593,7 +590,7 @@ func (s *Service) RecoverStart(ctx context.Context, serverID, id, actor string) 
 	if err != nil {
 		return Operation{}, err
 	}
-	if state.Status != cloudsigma.InstanceStopped || target.InstanceUUID() != op.InstanceUUID {
+	if !op.CanStart() || target.InstanceUUID() != op.InstanceUUID {
 		return Operation{}, ErrNotRecoverable
 	}
 	if op.Phase == PhaseAwaitRunning {
