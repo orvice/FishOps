@@ -316,6 +316,21 @@ Down > Critical > Warning > Unknown > Healthy
 
 字段、状态机与测试覆盖见 [注册商 — 域名 Nameserver 委派管理](./registrar-nameservers.md)。
 
+## 对象存储 Bucket 浏览
+
+**状态：** 已实现（Wasabi，只读）
+
+管理员配置 Wasabi bucket 后，可以按目录浏览文件，查看对象信息、预览和下载。
+
+- 配置存于 MongoDB `object_storage_buckets`，每条对应一个 bucket，可用根前缀限制可读范围。保存前先列一次目录校验 Key；Secret 不回显
+- 按 `/` 分层浏览，每页 100 条，可按名称开头过滤；目录、过滤条件和打开的文件都在 URL 中
+- 文本预览前 256 KB，图片预览最大 20 MB；HTML 和 SVG 只显示源码
+- 图片和下载使用 5 分钟有效的 presigned URL，由浏览器直连 Wasabi
+- 仅 `admin` 可用，审计记录查看者与对象路径，不记录链接
+- 不支持上传、删除、修改和 MCP 工具
+
+详见 [对象存储 — Wasabi Bucket 浏览](./object-storage.md)。
+
 ## Server 操作历史
 
 **状态：** 已实现
