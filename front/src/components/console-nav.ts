@@ -5,6 +5,7 @@ import {
   FileSearch,
   FolderTree,
   Globe2,
+  HardDrive,
   LayoutDashboard,
   Plug,
   Server,
@@ -56,6 +57,7 @@ export const consoleNavGroups: ConsoleNavGroup[] = [
     items: [
       { to: "/servers", label: "服务器", icon: Server },
       { to: "/kubernetes", label: "集群", icon: Boxes },
+      { to: "/object-storage", label: "对象存储", icon: HardDrive },
     ],
   },
   {
