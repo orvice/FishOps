@@ -1,5 +1,5 @@
-// Package bootstrap wires certificate-management and registrar runtime
-// components for the FishOps server entrypoint.
+// Package bootstrap wires certificate-management, registrar and object storage
+// runtime components for the FishOps server entrypoint.
 package bootstrap
 
 import (
@@ -10,6 +10,7 @@ import (
 	corelog "butterfly.orx.me/core/log"
 	"github.com/orvice/FishOps/internal/certmanager"
 	"github.com/orvice/FishOps/internal/certnotify"
+	"github.com/orvice/FishOps/internal/objectstore"
 	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/store"
 )
@@ -86,4 +87,13 @@ func InitRegistrar(mongoStore *store.MongoStore, logger *slog.Logger) *registrar
 	mgr := registrar.NewManager(mongoStore, client)
 	mgr.SetLogger(logger.With("component", "registrar"))
 	return mgr
+}
+
+// InitObjectStorage constructs the read-only Wasabi bucket browser. It holds no
+// credentials; they are read from the store for each request.
+func InitObjectStorage(mongoStore *store.MongoStore, logger *slog.Logger) *objectstore.Manager {
+	if logger == nil {
+		logger = corelog.FromContext(context.Background())
+	}
+	return objectstore.NewManager(mongoStore, objectstore.NewWasabiClient(), logger.With("component", "objectstore"))
 }

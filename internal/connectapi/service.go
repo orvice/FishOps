@@ -16,6 +16,7 @@ import (
 	"github.com/orvice/FishOps/internal/iprotation/executor"
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/objectstore"
 	"github.com/orvice/FishOps/internal/ophistory"
 	"github.com/orvice/FishOps/internal/registrar"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
@@ -63,6 +64,9 @@ type Service struct {
 	// failed_precondition instead of an empty account list that would read as "no
 	// accounts configured".
 	registrar *registrar.Manager
+	// objectStorage backs the ObjectStorageService. It is optional; without it
+	// every procedure answers failed_precondition.
+	objectStorage *objectstore.Manager
 }
 
 // Option customises the Connect service at registration time. Options are
@@ -100,6 +104,12 @@ func WithKubernetesClusterManager(manager *k8s.ClusterManager) Option {
 // would read as "registrar management is configured and has no accounts".
 func WithRegistrar(manager *registrar.Manager) Option {
 	return func(s *Service) { s.registrar = manager }
+}
+
+// WithObjectStorage attaches the bucket browser, enabling the admin
+// ObjectStorageService handlers.
+func WithObjectStorage(manager *objectstore.Manager) Option {
+	return func(s *Service) { s.objectStorage = manager }
 }
 
 // IPRotationPolicyDeps is the automation policy surface's wiring.
@@ -193,6 +203,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// interceptors as every other service; an unwired deployment answers
 	// failed_precondition rather than serving an empty account list.
 	mux.Handle(neolinev1connect.NewRegistrarServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewObjectStorageServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateIssuerServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewManagedCertificateServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateAccessTokenServiceHandler(svc, handlerOpts))

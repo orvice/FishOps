@@ -60,6 +60,12 @@ type Store interface {
 	ReleaseRegistrarNameserverConfirmation(ctx context.Context, id string) error
 	CancelRegistrarNameserverConfirmation(ctx context.Context, id string, now time.Time) (bool, error)
 
+	ListObjectStorageBuckets(ctx context.Context, limit int64, pageToken string) ([]ObjectStorageBucket, string, error)
+	CreateObjectStorageBucket(ctx context.Context, bucket ObjectStorageBucket) (ObjectStorageBucket, error)
+	GetObjectStorageBucket(ctx context.Context, id string) (ObjectStorageBucket, error)
+	UpdateObjectStorageBucket(ctx context.Context, id string, bucket ObjectStorageBucket) (ObjectStorageBucket, error)
+	DeleteObjectStorageBucket(ctx context.Context, id string) error
+
 	ListCertificateIssuers(ctx context.Context, limit int64, pageToken string) ([]CertificateIssuer, string, error)
 	CreateCertificateIssuer(ctx context.Context, issuer CertificateIssuer) (CertificateIssuer, error)
 	GetCertificateIssuer(ctx context.Context, id string) (CertificateIssuer, error)
@@ -149,6 +155,7 @@ type Store interface {
 	EnsureNotifyGroupIndexes(ctx context.Context) error
 	EnsureDNSProviderAccountIndexes(ctx context.Context) error
 	EnsureRegistrarIndexes(ctx context.Context) error
+	EnsureObjectStorageIndexes(ctx context.Context) error
 	EnsureCertificateIssuerIndexes(ctx context.Context) error
 	EnsureManagedCertificateIndexes(ctx context.Context) error
 	EnsureCertificateOperationIndexes(ctx context.Context) error
