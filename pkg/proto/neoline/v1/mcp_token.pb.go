@@ -39,8 +39,11 @@ type McpToken struct {
 	// no clusters; it is never a wildcard. The value "*" means every enabled
 	// cluster and must be granted deliberately.
 	AllowedClusters []string `protobuf:"bytes,7,rep,name=allowed_clusters,json=allowedClusters,proto3" json:"allowed_clusters,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// allowed_job_templates lists the ids of the Kubernetes Job templates the token
+	// may run. No permission level includes any, and there is no wildcard.
+	AllowedJobTemplates []string `protobuf:"bytes,8,rep,name=allowed_job_templates,json=allowedJobTemplates,proto3" json:"allowed_job_templates,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *McpToken) Reset() {
@@ -118,6 +121,13 @@ func (x *McpToken) GetK8SPermission() string {
 func (x *McpToken) GetAllowedClusters() []string {
 	if x != nil {
 		return x.AllowedClusters
+	}
+	return nil
+}
+
+func (x *McpToken) GetAllowedJobTemplates() []string {
+	if x != nil {
+		return x.AllowedJobTemplates
 	}
 	return nil
 }
@@ -211,8 +221,11 @@ type CreateMcpTokenRequest struct {
 	// allowed_clusters is the cluster allowlist to grant with that permission.
 	// Ignored when k8s_permission is empty or "none".
 	AllowedClusters []string `protobuf:"bytes,3,rep,name=allowed_clusters,json=allowedClusters,proto3" json:"allowed_clusters,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// allowed_job_templates is granted in the same way. Each template must exist and
+	// run on an allowed cluster.
+	AllowedJobTemplates []string `protobuf:"bytes,4,rep,name=allowed_job_templates,json=allowedJobTemplates,proto3" json:"allowed_job_templates,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CreateMcpTokenRequest) Reset() {
@@ -262,6 +275,13 @@ func (x *CreateMcpTokenRequest) GetK8SPermission() string {
 func (x *CreateMcpTokenRequest) GetAllowedClusters() []string {
 	if x != nil {
 		return x.AllowedClusters
+	}
+	return nil
+}
+
+func (x *CreateMcpTokenRequest) GetAllowedJobTemplates() []string {
+	if x != nil {
+		return x.AllowedJobTemplates
 	}
 	return nil
 }
@@ -398,9 +418,9 @@ func (*DeleteMcpTokenResponse) Descriptor() ([]byte, []int) {
 	return file_neoline_v1_mcp_token_proto_rawDescGZIP(), []int{6}
 }
 
-// UpdateMcpTokenK8sAccessRequest replaces a token's Kubernetes permission and
-// cluster allowlist together, so a permission is never left pointing at a stale
-// cluster list.
+// UpdateMcpTokenK8sAccessRequest replaces a token's whole Kubernetes grant, so a
+// permission is never left pointing at a stale list. The token's secret does not
+// change, and the next MCP request uses the new grant.
 type UpdateMcpTokenK8SAccessRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	TokenId string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
@@ -408,8 +428,10 @@ type UpdateMcpTokenK8SAccessRequest struct {
 	K8SPermission string `protobuf:"bytes,2,opt,name=k8s_permission,json=k8sPermission,proto3" json:"k8s_permission,omitempty"`
 	// allowed_clusters replaces the allowlist. Empty clears it.
 	AllowedClusters []string `protobuf:"bytes,3,rep,name=allowed_clusters,json=allowedClusters,proto3" json:"allowed_clusters,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// allowed_job_templates replaces the template allowlist. Empty clears it.
+	AllowedJobTemplates []string `protobuf:"bytes,4,rep,name=allowed_job_templates,json=allowedJobTemplates,proto3" json:"allowed_job_templates,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *UpdateMcpTokenK8SAccessRequest) Reset() {
@@ -463,6 +485,13 @@ func (x *UpdateMcpTokenK8SAccessRequest) GetAllowedClusters() []string {
 	return nil
 }
 
+func (x *UpdateMcpTokenK8SAccessRequest) GetAllowedJobTemplates() []string {
+	if x != nil {
+		return x.AllowedJobTemplates
+	}
+	return nil
+}
+
 type UpdateMcpTokenK8SAccessResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Token         *McpToken              `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
@@ -512,7 +541,7 @@ var File_neoline_v1_mcp_token_proto protoreflect.FileDescriptor
 const file_neoline_v1_mcp_token_proto_rawDesc = "" +
 	"\n" +
 	"\x1aneoline/v1/mcp_token.proto\x12\n" +
-	"neoline.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x02\n" +
+	"neoline.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc5\x02\n" +
 	"\bMcpToken\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -522,24 +551,27 @@ const file_neoline_v1_mcp_token_proto_rawDesc = "" +
 	"\flast_used_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastUsedAt\x12%\n" +
 	"\x0ek8s_permission\x18\x06 \x01(\tR\rk8sPermission\x12)\n" +
-	"\x10allowed_clusters\x18\a \x03(\tR\x0fallowedClusters\"\x16\n" +
+	"\x10allowed_clusters\x18\a \x03(\tR\x0fallowedClusters\x122\n" +
+	"\x15allowed_job_templates\x18\b \x03(\tR\x13allowedJobTemplates\"\x16\n" +
 	"\x14ListMcpTokensRequest\"E\n" +
 	"\x15ListMcpTokensResponse\x12,\n" +
-	"\x06tokens\x18\x01 \x03(\v2\x14.neoline.v1.McpTokenR\x06tokens\"}\n" +
+	"\x06tokens\x18\x01 \x03(\v2\x14.neoline.v1.McpTokenR\x06tokens\"\xb1\x01\n" +
 	"\x15CreateMcpTokenRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\x0ek8s_permission\x18\x02 \x01(\tR\rk8sPermission\x12)\n" +
-	"\x10allowed_clusters\x18\x03 \x03(\tR\x0fallowedClusters\"\\\n" +
+	"\x10allowed_clusters\x18\x03 \x03(\tR\x0fallowedClusters\x122\n" +
+	"\x15allowed_job_templates\x18\x04 \x03(\tR\x13allowedJobTemplates\"\\\n" +
 	"\x16CreateMcpTokenResponse\x12*\n" +
 	"\x05token\x18\x01 \x01(\v2\x14.neoline.v1.McpTokenR\x05token\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\tR\x06secret\"2\n" +
 	"\x15DeleteMcpTokenRequest\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\"\x18\n" +
-	"\x16DeleteMcpTokenResponse\"\x8d\x01\n" +
+	"\x16DeleteMcpTokenResponse\"\xc1\x01\n" +
 	"\x1eUpdateMcpTokenK8sAccessRequest\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12%\n" +
 	"\x0ek8s_permission\x18\x02 \x01(\tR\rk8sPermission\x12)\n" +
-	"\x10allowed_clusters\x18\x03 \x03(\tR\x0fallowedClusters\"M\n" +
+	"\x10allowed_clusters\x18\x03 \x03(\tR\x0fallowedClusters\x122\n" +
+	"\x15allowed_job_templates\x18\x04 \x03(\tR\x13allowedJobTemplates\"M\n" +
 	"\x1fUpdateMcpTokenK8sAccessResponse\x12*\n" +
 	"\x05token\x18\x01 \x01(\v2\x14.neoline.v1.McpTokenR\x05token2\x95\x03\n" +
 	"\x0fMcpTokenService\x12V\n" +

@@ -237,6 +237,7 @@ func main() {
 	// from k8sService because the two have different audiences: the domain service
 	// serves k8s_viewer and k8s_operator, while this one is admin-only.
 	var k8sClusterManager *k8s.ClusterManager
+	var k8sJobTemplates *k8s.JobTemplateManager
 	var archiver archive.Archiver = archive.Noop{}
 	var webhookHandler *grafanawebhook.Handler
 	// webhookSinkSlot is the receiver's EventSink. It starts as a no-op and is
@@ -305,6 +306,7 @@ func main() {
 				// The cluster-connection management surface. Admin-only, enforced
 				// both by the auth interceptor and by the domain manager.
 				connectapi.WithKubernetesClusterManager(k8sClusterManager),
+				connectapi.WithKubernetesJobTemplates(k8sJobTemplates),
 				// Registrar-side nameserver delegation. Admin-only, enforced by the
 				// auth interceptor and repeated in the manager's own calls.
 				connectapi.WithRegistrar(registrarMgr),
@@ -461,6 +463,9 @@ func main() {
 				if err := mongoStore.EnsureKubernetesClusterIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure kubernetes cluster indexes: %w", err)
 				}
+				if err := mongoStore.EnsureKubernetesJobIndexes(ctx); err != nil {
+					return fmt.Errorf("ensure kubernetes job indexes: %w", err)
+				}
 				k8sLogger := slog.Default().With("component", "kubernetes")
 				k8sRegistry := k8s.NewRegistry(k8s.WithLogger(k8sLogger))
 				// Page through the collection rather than taking one page: a
@@ -485,7 +490,9 @@ func main() {
 					}
 					pageToken = next
 				}
-				k8sService = k8s.NewService(k8sRegistry, k8s.WithAuditSink(mongoStore), k8s.WithServiceLogger(k8sLogger))
+				k8sService = k8s.NewService(k8sRegistry, k8s.WithAuditSink(mongoStore),
+					k8s.WithJobStore(mongoStore), k8s.WithServiceLogger(k8sLogger))
+				k8sJobTemplates = k8s.NewJobTemplateManager(mongoStore, k8sRegistry)
 				// The cluster-connection manager is the only writer of the
 				// kubernetes_clusters collection and the only caller of the
 				// registry's hot-reload methods. It is a separate object from the

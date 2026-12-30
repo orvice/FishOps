@@ -174,10 +174,9 @@ type Store interface {
 	DeleteMcpToken(ctx context.Context, id string) error
 	CountMcpTokens(ctx context.Context) (int64, error)
 	ValidateMcpToken(ctx context.Context, plaintext string) (bool, error)
-	// UpdateMcpTokenK8sAccess sets a token's Kubernetes permission and cluster
-	// allowlist. Both are validated here so an unvalidated value can never be
-	// persisted.
-	UpdateMcpTokenK8sAccess(ctx context.Context, id, permission string, clusters []string) (McpToken, error)
+	// UpdateMcpTokenK8sAccess replaces a token's Kubernetes grant. The permission is
+	// validated here so an unvalidated value can never be persisted.
+	UpdateMcpTokenK8sAccess(ctx context.Context, id string, access McpTokenK8sAccess) (McpToken, error)
 
 	ListCertificateAccessTokensByServer(ctx context.Context, serverID string) ([]CertificateAccessToken, error)
 	CreateCertificateAccessToken(ctx context.Context, serverID, name string, expiresAt *time.Time) (CertificateAccessToken, string, error)

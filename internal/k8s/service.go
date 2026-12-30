@@ -26,6 +26,7 @@ type AuditSink interface {
 // more.
 type Service struct {
 	registry *Registry
+	jobs     store.KubernetesJobStore
 	audit    AuditSink
 	logger   *slog.Logger
 }
@@ -37,6 +38,12 @@ type ServiceOption func(*Service)
 // no audit trail; production always supplies the store.
 func WithAuditSink(sink AuditSink) ServiceOption {
 	return func(s *Service) { s.audit = sink }
+}
+
+// WithJobStore enables running Jobs from templates. Without it every Job operation
+// fails closed.
+func WithJobStore(jobs store.KubernetesJobStore) ServiceOption {
+	return func(s *Service) { s.jobs = jobs }
 }
 
 // WithServiceLogger sets the service logger. Only sentinels and cluster ids are
@@ -208,6 +215,19 @@ var auditableSentinels = []error{
 	ErrScaleDaemonSet,
 	ErrIngressRouteInvalid,
 	ErrWriteFieldUnchanged,
+	ErrJobsNotConfigured,
+	ErrJobTemplateInvalid,
+	ErrJobTemplateNotAllowed,
+	ErrJobTemplateNotFound,
+	ErrJobTemplateDisabled,
+	ErrJobTemplateTargetMismatch,
+	ErrJobIdempotencyKeyInvalid,
+	ErrJobIdempotencyKeyReused,
+	ErrJobRunNotFound,
+	ErrJobRunExpired,
+	ErrJobRunOutcomeUnknown,
+	ErrJobNameConflict,
+	ErrJobStoreUnavailable,
 	ErrClusterAPIUnauthorized,
 	ErrClusterAPIForbidden,
 	ErrClusterAPIUnavailable,

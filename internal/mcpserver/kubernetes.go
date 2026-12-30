@@ -35,6 +35,7 @@ func (t *tools) registerKubernetesTools(srv *mcp.Server) {
 	t.registerKubernetesReadTools(srv)
 	t.registerKubernetesWriteTools(srv)
 	t.registerKubernetesExecTools(srv)
+	t.registerKubernetesJobTools(srv)
 	addServiceAuditedTool(srv, &mcp.Tool{
 		Name: listClustersToolName,
 		Description: "List the Kubernetes clusters this MCP token may access, with a display name and API server host. " +
@@ -97,7 +98,8 @@ func mcpK8sPrincipal(ctx context.Context) k8s.Principal {
 		Name:   contextString(ctx, mcpContextTokenNameKey),
 		Prefix: contextString(ctx, mcpContextTokenPrefixKey),
 	}
-	return k8s.McpPrincipal(identity, permission, contextStrings(ctx, mcpContextK8sClustersKey))
+	return k8s.McpPrincipal(identity, permission, contextStrings(ctx, mcpContextK8sClustersKey)).
+		WithJobTemplates(contextStrings(ctx, mcpContextK8sTemplateKey))
 }
 
 // contextStrings reads a []string value from the context.
@@ -166,6 +168,19 @@ func mapK8sError(err error) error {
 		errors.Is(err, k8s.ErrScaleDaemonSet),
 		errors.Is(err, k8s.ErrIngressRouteInvalid),
 		errors.Is(err, k8s.ErrWriteFieldUnchanged):
+		return err
+	case errors.Is(err, k8s.ErrJobsNotConfigured),
+		errors.Is(err, k8s.ErrJobTemplateNotAllowed),
+		errors.Is(err, k8s.ErrJobTemplateNotFound),
+		errors.Is(err, k8s.ErrJobTemplateDisabled),
+		errors.Is(err, k8s.ErrJobTemplateTargetMismatch),
+		errors.Is(err, k8s.ErrJobIdempotencyKeyInvalid),
+		errors.Is(err, k8s.ErrJobIdempotencyKeyReused),
+		errors.Is(err, k8s.ErrJobRunNotFound),
+		errors.Is(err, k8s.ErrJobRunExpired),
+		errors.Is(err, k8s.ErrJobRunOutcomeUnknown),
+		errors.Is(err, k8s.ErrJobNameConflict),
+		errors.Is(err, k8s.ErrJobStoreUnavailable):
 		return err
 	default:
 		// A fixed sentence. The original error is deliberately not included.
