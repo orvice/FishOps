@@ -303,13 +303,13 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 
 ## KubernetesResource
 
-**KubernetesResource** 是本功能可读的**封闭类型集合**中的一项：集群级 `Namespace`、`Node`，命名空间级 `Deployment`、`StatefulSet`、`DaemonSet`、`Job`、`CronJob`、`Pod`、`Service`、`Ingress`，共 10 类。
+**KubernetesResource** 是本功能可读的**封闭类型集合**中的一项：集群级 `Namespace`、`Node`，命名空间级 `Deployment`、`StatefulSet`、`DaemonSet`、`Job`、`CronJob`、`Pod`、`Service`、`Ingress`、`PersistentVolumeClaim`，共 11 类。
 
 要点：
 
 - 类型是**封闭集合**，未识别的类型直接拒绝，不透传给 dynamic client。`Secret` 与 `ConfigMap` **刻意不在集合内**，因此 API 没有任何路径读取配置材料——这是结构性保证，而非依赖记得脱敏。
 - 命名空间级资源必须显式传 `namespace`；集群级资源**带上** `namespace` 也会被拒绝，而不是静默忽略。
-- 详情按类型返回一个专属块（workload / pod / service / ingress / node / namespace / job / cron_job），外加 `related_pods`（工作负载经所有权链解析的 Pod）。
+- 详情按类型返回一个专属块（workload / pod / service / ingress / node / namespace / job / cron_job / persistent_volume_claim），外加 `related_pods`（工作负载经所有权链解析的 Pod，或使用某个 PVC 的 Pod）。
 - 详情中的 `annotations` 是**过滤后**的子集：先按允许前缀列表，再对 key 中命中 `secret` / `token` / `password` 等标记的项做二次拦截。
 - Ingress 的 `tls` 只包含 Secret 的**引用名**，Secret 内容从不读取。
 
@@ -325,6 +325,7 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - fail-closed 默认：历史 Token（字段缺失）、静态 `MCP_AUTH_TOKEN`、匿名本地开发路径一律 `none`。
 - `allowed_clusters` 为空表示**没有**集群，**不是**通配；`*` 表示全部启用集群，必须显式授予。
 - 权限与集群列表是**两个独立维度**：`none` 即使配了 `*` 也拒绝。
+- `allowed_job_templates` 是第三个维度：任何权限级别都不包含 **KubernetesJobTemplate**，没有通配。控制台会话没有模板授权。
 
 ## KubernetesPodExec
 
@@ -337,6 +338,26 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - 超时或断线只表示**不再等待**，命令可能仍在容器内运行；此时审计 `result` 为 `unknown`，不自动重试。
 - 决策见 [ADR-0012](./docs/adr/0012-kubernetes-pod-exec.md)。
 
+## KubernetesJobTemplate
+
+**KubernetesJobTemplate** 是管理员批准的一次性 Job，固定了集群、命名空间、镜像、命令、参数、ServiceAccount 与超时。MCP Token 被逐个授予后可以运行它，但不能改动其中任何内容。
+
+要点：
+
+- 保存在 MongoDB `kubernetes_job_templates`；只有 `admin` 能管理。
+- 集群与命名空间创建后不能修改，因为 Token 按模板 id 授权。
+- 决策见 [ADR-0013](./docs/adr/0013-kubernetes-job-templates.md)。
+
+## KubernetesJobRun
+
+**KubernetesJobRun** 是运行一次 **KubernetesJobTemplate** 的请求，保存在 MongoDB `kubernetes_job_runs`，包含当时的模板内容。
+
+要点：
+
+- id 由集群、命名空间与幂等键得出，同一个键最多创建一个 Job。
+- `submitted_at` 为空表示集群还没有确认过这个 Job（`unconfirmed`），不等于没有创建。
+- 已确认的运行不会重新创建，即使 Job 已被清理（`gone`）。
+
 ## KubernetesWriteOutcome
 
 **KubernetesWriteOutcome** 是一次临时修改的结果，显式分成两半：**API 受理结果**（`accepted`、写入后的 `resource_version`、`generation`、`observed_generation`）与**立即回读的对象当前状态**（`object`，以及 Workload 的 `rollout` 进度）。
@@ -344,6 +365,7 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 要点：
 
 - 两半**不合并**。Deployment 更新是即时受理的，但其 Pod 可能数分钟才滚动完成；合并的响应会让调用者以为 rollout 已结束。
+- **服务端预检**（`dry_run`）不是写入：`accepted` 为 false，也没有 `object` 与 `rollout`，只有字段差异。
 - `traffic_verified` **恒为 false**：本接口从不声称流量已切换，只有操作者能验证。
 - `note` 字段用一句话说明「受理 vs 已观测」的区别，使渲染响应的一方无法悄悄省略它。
 - Ingress 响应**不带** `rollout` 块（没有副本可滚），只回读已保存的路由与 TLS 引用。
@@ -394,3 +416,4 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - [ADR-0010：Kubernetes 集群连接改由 Web 控制台管理并存于 MongoDB](./docs/adr/0010-kubernetes-clusters-console-mongodb.md)
 - [ADR-0011：CloudSigma 换 IP 逐步落库，恢复开机优先于变更](./docs/adr/0011-cloudsigma-change-step-by-step.md)
 - [ADR-0012：容器内执行命令使用独立的 exec 权限](./docs/adr/0012-kubernetes-pod-exec.md)
+- [ADR-0013：受控 Job 使用逐个授予的模板，并以确定的名称保证幂等](./docs/adr/0013-kubernetes-job-templates.md)
