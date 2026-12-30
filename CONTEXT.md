@@ -85,6 +85,16 @@ MongoDB collection：`certificate_access_tokens`。
 - 提交后必定回读，结论为 `APPLIED` / `APPLIED_READBACK_MISMATCH` / `APPLY_FAILED` / `READBACK_FAILED` / `UNCONFIRMED` / `NO_CHANGE`；只有 `APPLIED` 视为已核实。
 - Nameserver 是 **无序集合**：比较、去重与展示均按集合处理。
 
+## ObjectStorageBucket
+
+**ObjectStorageBucket** 是一个可在控制台浏览的 Wasabi bucket 配置，包含区域、bucket 名称、Access Key 和可选的根前缀。FishOps 对它只读。
+
+要点：
+
+- 保存在 MongoDB `object_storage_buckets` collection；Secret 明文存储，读取接口只返回 `secret_access_key_configured`。
+- `root_prefix` 是读取边界：前缀之外的对象在访问 Wasabi 之前就被拒绝。
+- 与 **S3 历史归档** 无关：归档使用 Butterfly 的 `store.s3` 配置写入 `monitor_results`，不读取这里的配置。
+
 ## ManagedCertificate
 
 **ManagedCertificate** 是 Admin 配置的 **期望证书**（desired config）：有序域名、CertificateIssuer、DNSProviderAccount、密钥类型、自动续期策略、NotifyGroup 与 Server 分配。它在同一 MongoDB 文档中原子维护 **active** 与 **previous** 两个 **CertificateVersion**，并关联 CertificateOperation 与通知节流状态。

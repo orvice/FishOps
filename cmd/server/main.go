@@ -30,6 +30,7 @@ import (
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/mcpserver"
+	"github.com/orvice/FishOps/internal/objectstore"
 	"github.com/orvice/FishOps/internal/ophistory"
 	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/scheduler"
@@ -212,6 +213,7 @@ func main() {
 	var mongoStore *store.MongoStore
 	var certRuntime *bootstrap.CertificateRuntime
 	var registrarMgr *registrar.Manager
+	var objectStorageMgr *objectstore.Manager
 	var ipHistoryRuntime *bootstrap.IPHistoryRuntime
 	var certRunnerCancel context.CancelFunc
 	var sshRunner *nlssh.Runner
@@ -306,6 +308,7 @@ func main() {
 				// Registrar-side nameserver delegation. Admin-only, enforced by the
 				// auth interceptor and repeated in the manager's own calls.
 				connectapi.WithRegistrar(registrarMgr),
+				connectapi.WithObjectStorage(objectStorageMgr),
 				// The automation surface is wired only when it was enabled at
 				// startup. When it is absent every procedure answers
 				// failed_precondition rather than an empty policy list.
@@ -365,6 +368,9 @@ func main() {
 				}
 				if err := bootstrap.EnsureServerIPHistoryIndexes(ctx, mongoStore, appCfg.IPHistory.RetentionDays); err != nil {
 					return err
+				}
+				if err := mongoStore.EnsureObjectStorageIndexes(ctx); err != nil {
+					return fmt.Errorf("ensure object storage indexes: %w", err)
 				}
 				if err := mongoStore.EnsureMcpTokenIndexes(ctx); err != nil {
 					return fmt.Errorf("ensure mcp token indexes: %w", err)
@@ -519,6 +525,7 @@ func main() {
 				// live in MongoDB), so "not configured" would only ever mean "no
 				// account saved yet", which is what the empty list already says.
 				registrarMgr = bootstrap.InitRegistrar(mongoStore, corelog.FromContext(context.Background()))
+				objectStorageMgr = bootstrap.InitObjectStorage(mongoStore, corelog.FromContext(context.Background()))
 				ipHistoryRuntime, err = bootstrap.InitIPHistory(bootstrap.IPHistoryConfig{
 					Enabled:                  appCfg.IPHistory.Enabled,
 					RetentionDays:            appCfg.IPHistory.RetentionDays,

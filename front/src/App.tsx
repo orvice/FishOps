@@ -24,6 +24,8 @@ import { KubernetesDetailPage } from "./pages/kubernetes-detail"
 import { KubernetesClustersPage } from "./pages/kubernetes-clusters"
 import { RegistrarAccountsPage } from "./pages/registrar-accounts"
 import { RegistrarDomainsPage } from "./pages/registrar-domains"
+import { ObjectStoragePage } from "./pages/object-storage"
+import { ObjectStorageBrowserPage } from "./pages/object-storage-browser"
 
 function LoadingScreen() {
   return (
@@ -155,6 +157,22 @@ export function App() {
           element={
             <RequireAuth>
               <RegistrarDomainsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/object-storage"
+          element={
+            <RequireAuth>
+              <ObjectStoragePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/object-storage/:bucketId"
+          element={
+            <RequireAuth>
+              <ObjectStorageBrowserPage />
             </RequireAuth>
           }
         />

@@ -179,6 +179,10 @@ func requiresAdmin(procedure string) bool {
 	switch service {
 	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "AuditLogService", "NotifyGroupService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService", "RegistrarService":
 		return true
+	// Most of these procedures are reads, and what they read is private bucket
+	// content.
+	case "ObjectStorageService":
+		return true
 	// Kubernetes cluster connection management decides which clusters exist at
 	// all, so it is strictly admin-only. It is a separate service from
 	// KubernetesService precisely so this arm can be structural: the Kubernetes
@@ -425,6 +429,10 @@ func auditAction(procedure string) string {
 		return "execute"
 	case method == "CancelRegistrarNameserverChange":
 		return "cancel"
+	// Issuing a URL lets its holder fetch the object, so it is told apart from
+	// looking at the metadata.
+	case method == "PresignStorageObject":
+		return "presign"
 	case method == "UpsertIPRotationConfig", method == "SetIPRotationCurrentIP":
 		return "configure"
 	case method == "ExportConfig":
@@ -476,6 +484,8 @@ func auditResourceType(procedure string) string {
 		return "dns_provider_account"
 	case "RegistrarService":
 		return "registrar"
+	case "ObjectStorageService":
+		return "object_storage"
 	case "CertificateIssuerService":
 		return "certificate_issuer"
 	case "ManagedCertificateService":
@@ -534,6 +544,7 @@ func auditResourceID(msg any) string {
 	// or cancelling, and an account id (plus a domain in metadata) when reading.
 	type registrarConfirmationID interface{ GetConfirmationId() string }
 	type registrarAccountID interface{ GetRegistrarAccountId() string }
+	type objectStorageBucketID interface{ GetObjectStorageBucketId() string }
 
 	if m, ok := msg.(monitorID); ok && m.GetMonitorId() != "" {
 		return m.GetMonitorId()
@@ -572,6 +583,9 @@ func auditResourceID(msg any) string {
 	}
 	if m, ok := msg.(registrarAccountID); ok && m.GetRegistrarAccountId() != "" {
 		return m.GetRegistrarAccountId()
+	}
+	if m, ok := msg.(objectStorageBucketID); ok && m.GetObjectStorageBucketId() != "" {
+		return m.GetObjectStorageBucketId()
 	}
 	if m, ok := msg.(tokenID); ok && m.GetTokenId() != "" {
 		return m.GetTokenId()

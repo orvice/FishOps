@@ -89,6 +89,7 @@ const actionLabels: Record<string, string> = {
   execute: "执行变更",
   preflight: "准备/预检",
   cancel: "取消计划",
+  presign: "签发对象链接",
 }
 
 const resourceTypeLabels: Record<string, string> = {
@@ -104,6 +105,7 @@ const resourceTypeLabels: Record<string, string> = {
   auth: "auth",
   kubernetes_cluster: "Kubernetes",
   registrar: "注册商",
+  object_storage: "对象存储",
 }
 
 // The Kubernetes audit metadata keys the server writes. They are a contract
@@ -541,6 +543,13 @@ function AuditRow({ log }: { log: AuditLog }) {
               </span>
             ) : log.resource_id ? (
               <code className="text-muted-foreground text-xs">{log.resource_id}</code>
+            ) : null}
+            {log.resource_type === "object_storage" ? (
+              <span className="text-muted-foreground max-w-64 font-mono text-xs break-all whitespace-normal">
+                {log.metadata?.["object_key"] ??
+                  log.metadata?.["prefix"] ??
+                  log.metadata?.["bucket"]}
+              </span>
             ) : null}
           </div>
         </TableCell>
