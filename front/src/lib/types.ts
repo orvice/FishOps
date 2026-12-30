@@ -382,7 +382,7 @@ export interface McpToken {
 
 // The MCP token permission vocabulary, matching the persisted values so no
 // translation table is needed.
-export type KubernetesPermissionValue = "none" | "read" | "write"
+export type KubernetesPermissionValue = "none" | "read" | "write" | "exec"
 
 export interface CreateMcpTokenResponse {
   token: McpToken
@@ -922,6 +922,18 @@ export interface KubernetesPodLogs {
   truncated: boolean
   byte_size: number
   line_count: number
+}
+
+// KubernetesPodExecResult is a command that ran to completion. A non-zero exit_code
+// is a result, not a request failure.
+export interface KubernetesPodExecResult {
+  container: string
+  stdout: string
+  stderr: string
+  stdout_truncated: boolean
+  stderr_truncated: boolean
+  exit_code: number
+  duration_ms: number
 }
 
 // KubernetesFieldChange is one field's before and after value. Both are rendered
