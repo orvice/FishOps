@@ -466,7 +466,9 @@ func (x *CreateObjectStorageBucketResponse) GetBucket() *ObjectStorageBucket {
 type UpdateObjectStorageBucketRequest struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	ObjectStorageBucketId string                 `protobuf:"bytes,1,opt,name=object_storage_bucket_id,json=objectStorageBucketId,proto3" json:"object_storage_bucket_id,omitempty"`
-	// Replaces name, region, bucket, root_prefix and access_key_id.
+	// Replaces name, region, bucket, root_prefix and access_key_id. updated_at must be
+	// the value that was read. When the entry has changed since then, or updated_at is
+	// missing, nothing is stored and the call fails with ABORTED.
 	Bucket *ObjectStorageBucket `protobuf:"bytes,2,opt,name=bucket,proto3" json:"bucket,omitempty"`
 	// Empty keeps the stored secret, which is only allowed while access_key_id is
 	// unchanged. Any change besides the name is verified before it is stored.

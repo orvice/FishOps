@@ -2,7 +2,6 @@ package objectstore
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -46,6 +45,9 @@ type BucketInput struct {
 	AccessKeyID string
 	// SecretAccessKey may be empty on update to keep the stored one.
 	SecretAccessKey string
+	// UpdatedAt is the version an update is based on, as it was read. An entry that
+	// changed since then is not overwritten. It is ignored on create.
+	UpdatedAt time.Time
 }
 
 // DirectoryPage is one page of a folder.
@@ -95,6 +97,14 @@ func (m *Manager) ListBuckets(ctx context.Context, limit int64, pageToken string
 	return m.store.ListObjectStorageBuckets(ctx, limit, pageToken)
 }
 
+// Bucket returns one bucket entry, which the methods that read objects take.
+func (m *Manager) Bucket(ctx context.Context, id string) (store.ObjectStorageBucket, error) {
+	if strings.TrimSpace(id) == "" {
+		return store.ObjectStorageBucket{}, invalidInput("object storage bucket id is required")
+	}
+	return m.store.GetObjectStorageBucket(ctx, id)
+}
+
 // CreateBucket stores a bucket entry once its key pair has listed the bucket.
 func (m *Manager) CreateBucket(ctx context.Context, input BucketInput) (store.ObjectStorageBucket, error) {
 	bucket, err := normalizeInput(input)
@@ -112,10 +122,17 @@ func (m *Manager) CreateBucket(ctx context.Context, input BucketInput) (store.Ob
 
 // UpdateBucket replaces a bucket entry. Anything but a rename is verified first, and
 // a failed verification leaves the stored entry as it was.
+//
+// An update based on an outdated version is refused, because it would undo the newer
+// change: restore a rotated key, or widen a root prefix that was just narrowed. The
+// store checks the version again when it writes, as verification takes seconds.
 func (m *Manager) UpdateBucket(ctx context.Context, id string, input BucketInput) (store.ObjectStorageBucket, error) {
-	existing, err := m.bucket(ctx, id)
+	existing, err := m.Bucket(ctx, id)
 	if err != nil {
 		return store.ObjectStorageBucket{}, err
+	}
+	if !input.UpdatedAt.Equal(existing.UpdatedAt) {
+		return store.ObjectStorageBucket{}, store.ErrObjectStorageBucketChanged
 	}
 	bucket, err := normalizeInput(input)
 	if err != nil {
@@ -127,6 +144,7 @@ func (m *Manager) UpdateBucket(ctx context.Context, id string, input BucketInput
 		}
 		bucket.SecretAccessKey = existing.SecretAccessKey
 	}
+	bucket.ID, bucket.UpdatedAt = existing.ID, existing.UpdatedAt
 	if location(bucket) == location(existing) && bucket.RootPrefix == existing.RootPrefix {
 		bucket.CredentialsVerifiedAt = existing.CredentialsVerifiedAt
 	} else if err := m.verify(ctx, &bucket); err != nil {
@@ -144,11 +162,7 @@ func (m *Manager) DeleteBucket(ctx context.Context, id string) error {
 }
 
 // List returns one page of the folders and objects directly below prefix.
-func (m *Manager) List(ctx context.Context, id, prefix string, pageSize uint32, pageToken string) (DirectoryPage, error) {
-	bucket, err := m.bucket(ctx, id)
-	if err != nil {
-		return DirectoryPage{}, err
-	}
+func (m *Manager) List(ctx context.Context, bucket store.ObjectStorageBucket, prefix string, pageSize uint32, pageToken string) (DirectoryPage, error) {
 	if prefix == "" {
 		prefix = bucket.RootPrefix
 	} else if err := checkPath(bucket, prefix); err != nil {
@@ -160,7 +174,7 @@ func (m *Manager) List(ctx context.Context, id, prefix string, pageSize uint32, 
 	}
 	listing, err := m.client.List(ctx, location(bucket), prefix, limit, pageToken)
 	if err != nil {
-		return DirectoryPage{}, m.failed(ctx, id, err)
+		return DirectoryPage{}, m.failed(ctx, bucket.ID, err)
 	}
 	// Some tools create an empty object named after the folder itself.
 	objects := make([]Object, 0, len(listing.Objects))
@@ -174,14 +188,13 @@ func (m *Manager) List(ctx context.Context, id, prefix string, pageSize uint32, 
 }
 
 // Object returns an object's metadata.
-func (m *Manager) Object(ctx context.Context, id, key string) (ObjectDetails, error) {
-	bucket, err := m.object(ctx, id, key)
-	if err != nil {
+func (m *Manager) Object(ctx context.Context, bucket store.ObjectStorageBucket, key string) (ObjectDetails, error) {
+	if err := checkPath(bucket, key); err != nil {
 		return ObjectDetails{}, err
 	}
 	info, err := m.client.Head(ctx, location(bucket), key)
 	if err != nil {
-		return ObjectDetails{}, m.failed(ctx, id, err)
+		return ObjectDetails{}, m.failed(ctx, bucket.ID, err)
 	}
 	kind, _ := classifyPreview(info)
 	return ObjectDetails{ObjectInfo: info, Preview: kind}, nil
@@ -190,14 +203,13 @@ func (m *Manager) Object(ctx context.Context, id, key string) (ObjectDetails, er
 // Preview returns the start of an object as text. It does not depend on
 // ObjectDetails.Preview: the content decides, so a log file without an extension
 // can be read too.
-func (m *Manager) Preview(ctx context.Context, id, key string) (TextPreview, error) {
-	bucket, err := m.object(ctx, id, key)
-	if err != nil {
+func (m *Manager) Preview(ctx context.Context, bucket store.ObjectStorageBucket, key string) (TextPreview, error) {
+	if err := checkPath(bucket, key); err != nil {
 		return TextPreview{}, err
 	}
 	data, truncated, err := m.client.ReadStart(ctx, location(bucket), key, MaxTextPreviewBytes)
 	if err != nil {
-		return TextPreview{}, m.failed(ctx, id, err)
+		return TextPreview{}, m.failed(ctx, bucket.ID, err)
 	}
 	text, ok := decodeText(data, truncated)
 	if !ok {
@@ -207,9 +219,8 @@ func (m *Manager) Preview(ctx context.Context, id, key string) (TextPreview, err
 }
 
 // PresignDownload returns a URL that saves the object as a file.
-func (m *Manager) PresignDownload(ctx context.Context, id, key string) (PresignedURL, error) {
-	bucket, err := m.object(ctx, id, key)
-	if err != nil {
+func (m *Manager) PresignDownload(ctx context.Context, bucket store.ObjectStorageBucket, key string) (PresignedURL, error) {
+	if err := checkPath(bucket, key); err != nil {
 		return PresignedURL{}, err
 	}
 	return m.presign(ctx, bucket, key, PresignOptions{ContentDisposition: attachmentDisposition(key)})
@@ -218,14 +229,13 @@ func (m *Manager) PresignDownload(ctx context.Context, id, key string) (Presigne
 // PresignImage returns a URL that displays the object, which must be a raster image
 // within MaxImagePreviewBytes. The content type is set here rather than taken from
 // the object, so a mislabelled object cannot be rendered as a page.
-func (m *Manager) PresignImage(ctx context.Context, id, key string) (PresignedURL, error) {
-	bucket, err := m.object(ctx, id, key)
-	if err != nil {
+func (m *Manager) PresignImage(ctx context.Context, bucket store.ObjectStorageBucket, key string) (PresignedURL, error) {
+	if err := checkPath(bucket, key); err != nil {
 		return PresignedURL{}, err
 	}
 	info, err := m.client.Head(ctx, location(bucket), key)
 	if err != nil {
-		return PresignedURL{}, m.failed(ctx, id, err)
+		return PresignedURL{}, m.failed(ctx, bucket.ID, err)
 	}
 	kind, contentType := classifyPreview(info)
 	if kind != PreviewImage {
@@ -245,25 +255,6 @@ func (m *Manager) presign(ctx context.Context, bucket store.ObjectStorageBucket,
 	return PresignedURL{URL: url, ExpiresAt: expiresAt}, nil
 }
 
-func (m *Manager) bucket(ctx context.Context, id string) (store.ObjectStorageBucket, error) {
-	if strings.TrimSpace(id) == "" {
-		return store.ObjectStorageBucket{}, invalidInput("object storage bucket id is required")
-	}
-	return m.store.GetObjectStorageBucket(ctx, id)
-}
-
-// object loads the bucket entry and checks that key may be read through it.
-func (m *Manager) object(ctx context.Context, id, key string) (store.ObjectStorageBucket, error) {
-	if key == "" {
-		return store.ObjectStorageBucket{}, invalidInput("object key is required")
-	}
-	bucket, err := m.bucket(ctx, id)
-	if err != nil {
-		return store.ObjectStorageBucket{}, err
-	}
-	return bucket, checkPath(bucket, key)
-}
-
 func (m *Manager) verify(ctx context.Context, bucket *store.ObjectStorageBucket) error {
 	if _, err := m.client.List(ctx, location(*bucket), bucket.RootPrefix, 1, ""); err != nil {
 		return m.failed(ctx, bucket.ID, err)
@@ -275,8 +266,7 @@ func (m *Manager) verify(ctx context.Context, bucket *store.ObjectStorageBucket)
 
 // failed logs a storage failure by its classification and returns it unchanged.
 func (m *Manager) failed(ctx context.Context, id string, err error) error {
-	var remote *RemoteError
-	if errors.As(err, &remote) {
+	if remote, ok := AsRemote(err); ok {
 		m.logger.WarnContext(ctx, "object storage request failed",
 			"object_storage_bucket_id", id,
 			"op", remote.Op,
@@ -331,6 +321,9 @@ func normalizeInput(input BucketInput) (store.ObjectStorageBucket, error) {
 // checkPath reports whether a key or listing prefix may be read through the bucket
 // entry.
 func checkPath(bucket store.ObjectStorageBucket, p string) error {
+	if p == "" {
+		return invalidInput("object key is required")
+	}
 	if err := checkKeySyntax(p); err != nil {
 		return err
 	}

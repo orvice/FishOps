@@ -19,6 +19,10 @@ const ObjectStorageProviderWasabi = "wasabi"
 // with an existing one.
 var ErrObjectStorageBucketNameTaken = errors.New("object storage bucket name already exists")
 
+// ErrObjectStorageBucketChanged is returned when an update is based on an outdated
+// version of the bucket entry.
+var ErrObjectStorageBucketChanged = errors.New("the bucket settings were changed in the meantime, reload them and try again")
+
 // ObjectStorageBucket is one bucket an admin can browse, with the key pair used to
 // read it.
 //
@@ -37,7 +41,8 @@ type ObjectStorageBucket struct {
 	SecretAccessKey       string     `bson:"secret_access_key" json:"-"`
 	CredentialsVerifiedAt *time.Time `bson:"credentials_verified_at,omitempty" json:"credentials_verified_at,omitempty"`
 	CreatedAt             time.Time  `bson:"created_at" json:"created_at"`
-	UpdatedAt             time.Time  `bson:"updated_at" json:"updated_at"`
+	// UpdatedAt is also the entry's version, see UpdateObjectStorageBucket.
+	UpdatedAt time.Time `bson:"updated_at" json:"updated_at"`
 }
 
 func (s *MongoStore) objectStorageBuckets() *mongo.Collection {
@@ -69,7 +74,7 @@ func (s *MongoStore) ListObjectStorageBuckets(ctx context.Context, limit int64, 
 }
 
 func (s *MongoStore) CreateObjectStorageBucket(ctx context.Context, bucket ObjectStorageBucket) (ObjectStorageBucket, error) {
-	now := time.Now().UTC()
+	now := mongoNow()
 	if bucket.ID == "" {
 		bucket.ID = "osb_" + uuid.NewString()
 	}
@@ -90,16 +95,28 @@ func (s *MongoStore) GetObjectStorageBucket(ctx context.Context, id string) (Obj
 	return bucket, err
 }
 
+// mongoNow is the current time at the precision MongoDB stores, so that a returned
+// entry has the same UpdatedAt as the stored one.
+func mongoNow() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
+
 // UpdateObjectStorageBucket replaces every field except id and created_at.
+//
+// bucket.UpdatedAt names the version the change is based on. When the stored entry
+// has another one, nothing is written and ErrObjectStorageBucketChanged is returned.
 func (s *MongoStore) UpdateObjectStorageBucket(ctx context.Context, id string, bucket ObjectStorageBucket) (ObjectStorageBucket, error) {
 	existing, err := s.GetObjectStorageBucket(ctx, id)
 	if err != nil {
 		return ObjectStorageBucket{}, err
 	}
+	version := bucket.UpdatedAt
 	bucket.ID = id
 	bucket.CreatedAt = existing.CreatedAt
-	bucket.UpdatedAt = time.Now().UTC()
-	res, err := s.objectStorageBuckets().ReplaceOne(ctx, bson.M{"id": id}, bucket)
+	bucket.UpdatedAt = mongoNow()
+	if !bucket.UpdatedAt.After(version) {
+		// Two updates in one millisecond still need different versions.
+		bucket.UpdatedAt = version.Add(time.Millisecond)
+	}
+	res, err := s.objectStorageBuckets().ReplaceOne(ctx, bson.M{"id": id, "updated_at": version}, bucket)
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
 			return ObjectStorageBucket{}, ErrObjectStorageBucketNameTaken
@@ -107,7 +124,7 @@ func (s *MongoStore) UpdateObjectStorageBucket(ctx context.Context, id string, b
 		return ObjectStorageBucket{}, err
 	}
 	if res.MatchedCount == 0 {
-		return ObjectStorageBucket{}, mongo.ErrNoDocuments
+		return ObjectStorageBucket{}, ErrObjectStorageBucketChanged
 	}
 	return bucket, nil
 }

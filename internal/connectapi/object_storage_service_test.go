@@ -16,6 +16,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
+var objectStorageTestVersion = time.Date(2026, 12, 1, 2, 3, 4, 567_000_000, time.UTC)
+
 // objectStorageTestStore implements only sessions, audit and bucket entries. The
 // embedded interface panics on anything else.
 type objectStorageTestStore struct {
@@ -34,7 +36,7 @@ func newObjectStorageTestStore() *objectStorageTestStore {
 			"admin": {UserID: "u1", Email: "admin@example.test", Role: store.RoleAdmin},
 		},
 		buckets: map[string]store.ObjectStorageBucket{
-			"osb_1": {ID: "osb_1", Name: "prod", Provider: "wasabi", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/", AccessKeyID: "AK1", SecretAccessKey: "stored-secret"},
+			"osb_1": {ID: "osb_1", Name: "prod", Provider: "wasabi", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/", AccessKeyID: "AK1", SecretAccessKey: "stored-secret", UpdatedAt: objectStorageTestVersion},
 		},
 	}
 }
@@ -164,7 +166,7 @@ func TestObjectStorageNeverReturnsOrAuditsSecrets(t *testing.T) {
 
 	w = connectPost(t, r, neolinev1connect.ObjectStorageServiceUpdateObjectStorageBucketProcedure, map[string]any{
 		"objectStorageBucketId": "osb_1",
-		"bucket":                map[string]any{"name": "prod", "region": "ap-northeast-1", "bucket": "logs", "accessKeyId": "AK2"},
+		"bucket":                map[string]any{"name": "prod", "region": "ap-northeast-1", "bucket": "logs", "accessKeyId": "AK2", "updatedAt": "2026-12-01T02:03:04.567Z"},
 		"secretAccessKey":       "rotated-secret",
 	}, "Bearer admin")
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "rotated-secret") {
@@ -213,9 +215,31 @@ func TestObjectStorageAuditNamesTheObject(t *testing.T) {
 		tt.body["objectStorageBucketId"] = "osb_1"
 		connectPost(t, objectStorageRouter(st, &objectStorageFakeClient{}), tt.procedure, tt.body, "Bearer admin")
 		got := st.lastAudit(t)
+		// The row must identify the object after the entry is gone.
+		if got.Metadata["bucket"] != "logs" {
+			t.Errorf("%s: audit does not name the bucket: %+v", tt.procedure, got.Metadata)
+		}
 		if got.ResourceType != "object_storage" || got.ResourceID != "osb_1" || got.Action != tt.wantAction || got.ActorEmail != "admin@example.test" || got.Metadata[tt.wantKey] != tt.wantValue {
 			t.Errorf("%s: audit = %+v", tt.procedure, got)
 		}
+	}
+}
+
+func TestObjectStorageUpdateOfAnOutdatedVersionIsAborted(t *testing.T) {
+	st, client := newObjectStorageTestStore(), &objectStorageFakeClient{}
+	r := objectStorageRouter(st, client)
+	for _, bucket := range []map[string]any{
+		{"name": "new", "region": "ap-northeast-1", "bucket": "logs", "accessKeyId": "AK1", "updatedAt": "2026-12-01T02:03:04.566Z"},
+		{"name": "new", "region": "ap-northeast-1", "bucket": "logs", "accessKeyId": "AK1"},
+	} {
+		w := connectPost(t, r, neolinev1connect.ObjectStorageServiceUpdateObjectStorageBucketProcedure,
+			map[string]any{"objectStorageBucketId": "osb_1", "bucket": bucket}, "Bearer admin")
+		if got := connectErrorCode(w.Body.Bytes()); got != "aborted" {
+			t.Errorf("updatedAt %v: %d %s", bucket["updatedAt"], w.Code, w.Body)
+		}
+	}
+	if st.buckets["osb_1"].Name != "prod" || client.calls != 0 {
+		t.Errorf("stored = %+v, provider calls = %d", st.buckets["osb_1"], client.calls)
 	}
 }
 
