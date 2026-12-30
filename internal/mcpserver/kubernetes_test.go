@@ -278,7 +278,7 @@ func TestMCPK8sToolsMountWithoutClusters(t *testing.T) {
 		listClustersToolName,
 		listResourcesToolName, getResourceToolName, listEventsToolName, getPodLogsToolName,
 		updateWorkloadImageToolName, scaleWorkloadToolName, restartWorkloadToolName, updateIngressToolName,
-		execPodToolName,
+		execPodToolName, getServiceEndpointsToolName,
 	}
 	if len(mounted) != len(want) {
 		t.Errorf("mounted %d k8s_ tools, want exactly %d: %v", len(mounted), len(want), mounted)

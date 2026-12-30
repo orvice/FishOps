@@ -30,7 +30,7 @@ var mcpCodecs = serializer.NewCodecFactory(clientscheme.Scheme)
 // httptest TLS server and every credential a fictional marker carried inline in a
 // stored record, so no test reaches a real cluster or carries a real credential.
 
-// fakeK8sServer is a minimal Kubernetes API endpoint that serves the ten kinds.
+// fakeK8sServer is a minimal Kubernetes API endpoint that serves every supported kind.
 // It exists so a cluster in these tests is a genuine, loadable connection rather
 // than a stub: the registry has to parse a real kubeconfig and build a real
 // clientset, and a tool call has to traverse the real HTTP path.
@@ -84,6 +84,10 @@ func newFakeK8sServerNamed(t *testing.T, name string) *fakeK8sServer {
 			s.handlePut(w, r)
 			return
 		}
+		if r.Method == http.MethodPost && !strings.HasSuffix(r.URL.Path, "/exec") {
+			k8stest.ServeCreate(w, r, func(path string) bool { return s.objectAt(path) != "" }, s.addObject)
+			return
+		}
 		// The version endpoint is what a connection probe calls. It is served so a
 		// cluster created through the console in an end-to-end test can be verified
 		// exactly as it would be in production.
@@ -103,7 +107,7 @@ func newFakeK8sServerNamed(t *testing.T, name string) *fakeK8sServer {
 		}
 		if hasBody {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(body))
+			_, _ = w.Write([]byte(k8stest.FilterList(r, body)))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -140,9 +144,18 @@ func (s *fakeK8sServer) handlePut(w http.ResponseWriter, r *http.Request) {
 	}
 
 	next := mcpNextVersion(storedVersion)
+	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
+	if dryRun {
+		next = storedVersion
+	}
 	encoded, err := mcpRewriteVersion(raw, contentType, next)
 	if err != nil {
 		mcpWriteStatus(w, r, http.StatusInternalServerError, "InternalError", "cannot rewrite the submitted object")
+		return
+	}
+	if dryRun {
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(encoded)
 		return
 	}
 	storedJSON, err := mcpRewriteVersion(raw, "application/json", next)
@@ -267,6 +280,13 @@ func (s *fakeK8sServer) addObject(path string, obj any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.objects[path] = string(raw)
+}
+
+// objectAt returns the stored JSON at a path, or "".
+func (s *fakeK8sServer) objectAt(path string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.objects[path]
 }
 
 // addLog registers a canned log body.

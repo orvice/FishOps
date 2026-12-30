@@ -1,6 +1,7 @@
 package connectapi
 
 import (
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -11,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
-// populateConsoleCluster installs the ten kinds into a console test cluster.
+// populateConsoleCluster installs every supported kind into a console test cluster.
 //
 // It mirrors the domain package's fixture: the same names, with every value that a
 // test asserts on tagged by the cluster name, so a request that reached the wrong
@@ -222,6 +223,11 @@ func populateConsoleCluster(s *consoleFakeServer) {
 	}
 	s.addObject("/apis/networking.k8s.io/v1/namespaces/"+namespace+"/ingresses", envelope("Ingress", "networking.k8s.io/v1", []any{ingress}))
 	s.addObject("/apis/networking.k8s.io/v1/namespaces/"+namespace+"/ingresses/"+app, ingress)
+
+	// PersistentVolumeClaim and EndpointSlice
+	for path, object := range k8stest.StorageObjects(name, namespace, app) {
+		s.addObject(path, object)
+	}
 
 	// Events, matched to the Deployment by involved object.
 	event := corev1.Event{

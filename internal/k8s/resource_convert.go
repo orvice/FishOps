@@ -140,8 +140,12 @@ func deploymentResource(obj *appsv1.Deployment) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedReplicas,
 		Strategy:          string(obj.Spec.Strategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(desired, obj.Status.UpdatedReplicas, obj.Status.ReadyReplicas, obj.Status.AvailableReplicas),
+		RolloutStatus:     deploymentRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions:         deploymentConditions(obj.Status.Conditions),
+		VolumeClaims:       volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return Resource{
 		Summary:     deploymentSummary(obj),
@@ -176,8 +180,12 @@ func statefulSetResource(obj *appsv1.StatefulSet) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedReplicas,
 		Strategy:          string(obj.Spec.UpdateStrategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(desired, obj.Status.UpdatedReplicas, obj.Status.ReadyReplicas, obj.Status.AvailableReplicas),
+		RolloutStatus:     statefulSetRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions:         statefulSetConditions(obj.Status.Conditions),
+		VolumeClaims:       statefulSetVolumeClaims(obj),
 	}
 	return Resource{
 		Summary:     statefulSetSummary(obj),
@@ -204,8 +212,12 @@ func daemonSetResource(obj *appsv1.DaemonSet) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedNumberScheduled,
 		Strategy:          string(obj.Spec.UpdateStrategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(obj.Status.DesiredNumberScheduled, obj.Status.UpdatedNumberScheduled, obj.Status.NumberReady, obj.Status.NumberAvailable),
+		RolloutStatus:     daemonSetRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions:         daemonSetConditions(obj.Status.Conditions),
+		VolumeClaims:       volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return Resource{
 		Summary:     daemonSetSummary(obj),
@@ -261,6 +273,8 @@ func jobResource(obj *batchv1.Job) Resource {
 		UpdatedReplicas:   obj.Status.Active,
 		Selector:          selectorString(obj.Spec.Selector),
 		RolloutStatus:     jobRolloutStatus(obj),
+		Conditions:        jobConditions(obj.Status.Conditions),
+		VolumeClaims:      volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return resource
 }
@@ -318,6 +332,7 @@ func cronJobResource(obj *batchv1.CronJob) Resource {
 		ReadyReplicas:   int32(len(obj.Status.Active)),
 		Selector:        selectorString(obj.Spec.JobTemplate.Spec.Selector),
 		RolloutStatus:   "unknown",
+		VolumeClaims:    volumeClaims(obj.Spec.JobTemplate.Spec.Template.Spec, "{pod}"),
 	}
 	return resource
 }
@@ -328,6 +343,7 @@ func podSummary(obj *corev1.Pod) ResourceSummary {
 	summary := summaryBase(KindPod, obj.ObjectMeta)
 	summary.Status = podStatus(obj)
 	summary.NodeName = obj.Spec.NodeName
+	summary.Reason = podProblem(obj)
 	summary.Images = imagesFromContainers(containersFromStatuses(obj.Status.ContainerStatuses))
 	if len(summary.Images) == 0 {
 		summary.Images = imagesFromContainers(containersFromSpec(obj.Spec.Containers))
@@ -373,6 +389,7 @@ func podResource(obj *corev1.Pod) Resource {
 		RestartCount:   restarts,
 		OwnerKind:      ownerKind,
 		OwnerName:      ownerName,
+		VolumeClaims:   volumeClaims(obj.Spec, obj.Name),
 	}
 	// A pod whose statuses have not been published yet still declares containers
 	// in its spec; showing them is better than an empty container list.

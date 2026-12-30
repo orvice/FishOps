@@ -53,6 +53,9 @@ message KubernetesResourceSummary {
   repeated string images = 10;
   // node_name is set for pods only.
   string node_name = 11;
+  // reason is why a pod is not healthy, such as "CrashLoopBackOff". It is set for
+  // pods only, and is empty for a healthy one.
+  string reason = 12;
 }
 
 message KubernetesContainer {
@@ -86,13 +89,63 @@ message KubernetesWorkloadDetail {
   string strategy = 6;
   // selector is the workload's label selector rendered as a string.
   string selector = 7;
-  // rollout_status is "complete", "in_progress", "failed" or "unknown", derived
-  // from the replica counters rather than copied from a condition.
+  // rollout_status is "complete", "in_progress", "failed" or "unknown". It is
+  // "in_progress" until the controller has observed the current generation, and
+  // "failed" once a Deployment reports that it stopped making progress.
   string rollout_status = 8;
   // restarted_at is the pod template's kubectl.kubernetes.io/restartedAt value.
   // It lives on the pod template rather than the object's own metadata, so it is
   // reported here instead of in the top-level annotations map.
   string restarted_at = 9;
+  // observed_generation is the generation the controller last acted on.
+  int64 observed_generation = 10;
+  repeated KubernetesCondition conditions = 11;
+  // volume_claims are the persistent volume claims the pod template uses.
+  repeated KubernetesVolumeClaim volume_claims = 12;
+}
+
+message KubernetesCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+// KubernetesVolumeClaim is one persistent volume claim a pod uses.
+message KubernetesVolumeClaim {
+  string volume_name = 1;
+  string claim_name = 2;
+  // generated reports that each pod has its own claim, in which case claim_name is
+  // a pattern such as "data-db-{ordinal}".
+  bool generated = 3;
+  // read_only reports that the pod asked for the whole volume read-only.
+  bool read_only = 4;
+  repeated KubernetesVolumeMount mounts = 5;
+}
+
+message KubernetesVolumeMount {
+  string container = 1;
+  // mount_path is a device path when device is set.
+  string mount_path = 2;
+  string sub_path = 3;
+  // read_only is the effective setting: the mount or the whole volume is read-only.
+  bool read_only = 4;
+  bool device = 5;
+}
+
+// KubernetesPersistentVolumeClaimDetail describes a claim's binding. The volume's
+// contents are never read.
+message KubernetesPersistentVolumeClaimDetail {
+  // phase is "Pending", "Bound" or "Lost".
+  string phase = 1;
+  string storage_class = 2;
+  string volume_name = 3;
+  string volume_mode = 4;
+  repeated string access_modes = 5;
+  string requested_storage = 6;
+  // capacity_storage is empty until the claim is bound.
+  string capacity_storage = 7;
+  repeated KubernetesCondition conditions = 8;
 }
 
 message KubernetesPodDetail {
@@ -110,6 +163,7 @@ message KubernetesPodDetail {
   // can be traced back to its workload.
   string owner_kind = 10;
   string owner_name = 11;
+  repeated KubernetesVolumeClaim volume_claims = 12;
 }
 
 message KubernetesServicePort {
@@ -231,8 +285,10 @@ message KubernetesResource {
   KubernetesJobDetail job = 9;
   KubernetesCronJobDetail cron_job = 10;
   // related_pods is the pods a workload owns, resolved through the controller
-  // ownership chain (Deployment -> ReplicaSet -> Pod, CronJob -> Job -> Pod).
+  // ownership chain (Deployment -> ReplicaSet -> Pod, CronJob -> Job -> Pod), or
+  // the pods that mount a volume claim.
   repeated KubernetesResourceSummary related_pods = 11;
+  KubernetesPersistentVolumeClaimDetail persistent_volume_claim = 12;
 }
 
 message ListResourcesRequest {

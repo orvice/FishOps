@@ -197,7 +197,10 @@ type KubernetesResourceSummary struct {
 	// images lists the container images currently declared by the resource.
 	Images []string `protobuf:"bytes,10,rep,name=images,proto3" json:"images,omitempty"`
 	// node_name is set for pods only.
-	NodeName      string `protobuf:"bytes,11,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	NodeName string `protobuf:"bytes,11,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	// reason is why a pod is not healthy, such as "CrashLoopBackOff". It is set for
+	// pods only, and is empty for a healthy one.
+	Reason        string `protobuf:"bytes,12,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +308,13 @@ func (x *KubernetesResourceSummary) GetImages() []string {
 func (x *KubernetesResourceSummary) GetNodeName() string {
 	if x != nil {
 		return x.NodeName
+	}
+	return ""
+}
+
+func (x *KubernetesResourceSummary) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -477,13 +487,19 @@ type KubernetesWorkloadDetail struct {
 	Strategy string `protobuf:"bytes,6,opt,name=strategy,proto3" json:"strategy,omitempty"`
 	// selector is the workload's label selector rendered as a string.
 	Selector string `protobuf:"bytes,7,opt,name=selector,proto3" json:"selector,omitempty"`
-	// rollout_status is "complete", "in_progress", "failed" or "unknown", derived
-	// from the replica counters rather than copied from a condition.
+	// rollout_status is "complete", "in_progress", "failed" or "unknown". It is
+	// "in_progress" until the controller has observed the current generation, and
+	// "failed" once a Deployment reports that it stopped making progress.
 	RolloutStatus string `protobuf:"bytes,8,opt,name=rollout_status,json=rolloutStatus,proto3" json:"rollout_status,omitempty"`
 	// restarted_at is the pod template's kubectl.kubernetes.io/restartedAt value.
 	// It lives on the pod template rather than the object's own metadata, so it is
 	// reported here instead of in the top-level annotations map.
-	RestartedAt   string `protobuf:"bytes,9,opt,name=restarted_at,json=restartedAt,proto3" json:"restarted_at,omitempty"`
+	RestartedAt string `protobuf:"bytes,9,opt,name=restarted_at,json=restartedAt,proto3" json:"restarted_at,omitempty"`
+	// observed_generation is the generation the controller last acted on.
+	ObservedGeneration int64                  `protobuf:"varint,10,opt,name=observed_generation,json=observedGeneration,proto3" json:"observed_generation,omitempty"`
+	Conditions         []*KubernetesCondition `protobuf:"bytes,11,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	// volume_claims are the persistent volume claims the pod template uses.
+	VolumeClaims  []*KubernetesVolumeClaim `protobuf:"bytes,12,rep,name=volume_claims,json=volumeClaims,proto3" json:"volume_claims,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -581,6 +597,357 @@ func (x *KubernetesWorkloadDetail) GetRestartedAt() string {
 	return ""
 }
 
+func (x *KubernetesWorkloadDetail) GetObservedGeneration() int64 {
+	if x != nil {
+		return x.ObservedGeneration
+	}
+	return 0
+}
+
+func (x *KubernetesWorkloadDetail) GetConditions() []*KubernetesCondition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
+}
+
+func (x *KubernetesWorkloadDetail) GetVolumeClaims() []*KubernetesVolumeClaim {
+	if x != nil {
+		return x.VolumeClaims
+	}
+	return nil
+}
+
+type KubernetesCondition struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Message       string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KubernetesCondition) Reset() {
+	*x = KubernetesCondition{}
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KubernetesCondition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KubernetesCondition) ProtoMessage() {}
+
+func (x *KubernetesCondition) ProtoReflect() protoreflect.Message {
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KubernetesCondition.ProtoReflect.Descriptor instead.
+func (*KubernetesCondition) Descriptor() ([]byte, []int) {
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *KubernetesCondition) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *KubernetesCondition) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *KubernetesCondition) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *KubernetesCondition) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// KubernetesVolumeClaim is one persistent volume claim a pod uses.
+type KubernetesVolumeClaim struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	VolumeName string                 `protobuf:"bytes,1,opt,name=volume_name,json=volumeName,proto3" json:"volume_name,omitempty"`
+	ClaimName  string                 `protobuf:"bytes,2,opt,name=claim_name,json=claimName,proto3" json:"claim_name,omitempty"`
+	// generated reports that each pod has its own claim, in which case claim_name is
+	// a pattern such as "data-db-{ordinal}".
+	Generated bool `protobuf:"varint,3,opt,name=generated,proto3" json:"generated,omitempty"`
+	// read_only reports that the pod asked for the whole volume read-only.
+	ReadOnly      bool                     `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	Mounts        []*KubernetesVolumeMount `protobuf:"bytes,5,rep,name=mounts,proto3" json:"mounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KubernetesVolumeClaim) Reset() {
+	*x = KubernetesVolumeClaim{}
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KubernetesVolumeClaim) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KubernetesVolumeClaim) ProtoMessage() {}
+
+func (x *KubernetesVolumeClaim) ProtoReflect() protoreflect.Message {
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KubernetesVolumeClaim.ProtoReflect.Descriptor instead.
+func (*KubernetesVolumeClaim) Descriptor() ([]byte, []int) {
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *KubernetesVolumeClaim) GetVolumeName() string {
+	if x != nil {
+		return x.VolumeName
+	}
+	return ""
+}
+
+func (x *KubernetesVolumeClaim) GetClaimName() string {
+	if x != nil {
+		return x.ClaimName
+	}
+	return ""
+}
+
+func (x *KubernetesVolumeClaim) GetGenerated() bool {
+	if x != nil {
+		return x.Generated
+	}
+	return false
+}
+
+func (x *KubernetesVolumeClaim) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *KubernetesVolumeClaim) GetMounts() []*KubernetesVolumeMount {
+	if x != nil {
+		return x.Mounts
+	}
+	return nil
+}
+
+type KubernetesVolumeMount struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Container string                 `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	// mount_path is a device path when device is set.
+	MountPath string `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
+	SubPath   string `protobuf:"bytes,3,opt,name=sub_path,json=subPath,proto3" json:"sub_path,omitempty"`
+	// read_only is the effective setting: the mount or the whole volume is read-only.
+	ReadOnly      bool `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	Device        bool `protobuf:"varint,5,opt,name=device,proto3" json:"device,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KubernetesVolumeMount) Reset() {
+	*x = KubernetesVolumeMount{}
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KubernetesVolumeMount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KubernetesVolumeMount) ProtoMessage() {}
+
+func (x *KubernetesVolumeMount) ProtoReflect() protoreflect.Message {
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KubernetesVolumeMount.ProtoReflect.Descriptor instead.
+func (*KubernetesVolumeMount) Descriptor() ([]byte, []int) {
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *KubernetesVolumeMount) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *KubernetesVolumeMount) GetMountPath() string {
+	if x != nil {
+		return x.MountPath
+	}
+	return ""
+}
+
+func (x *KubernetesVolumeMount) GetSubPath() string {
+	if x != nil {
+		return x.SubPath
+	}
+	return ""
+}
+
+func (x *KubernetesVolumeMount) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *KubernetesVolumeMount) GetDevice() bool {
+	if x != nil {
+		return x.Device
+	}
+	return false
+}
+
+// KubernetesPersistentVolumeClaimDetail describes a claim's binding. The volume's
+// contents are never read.
+type KubernetesPersistentVolumeClaimDetail struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// phase is "Pending", "Bound" or "Lost".
+	Phase            string   `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"`
+	StorageClass     string   `protobuf:"bytes,2,opt,name=storage_class,json=storageClass,proto3" json:"storage_class,omitempty"`
+	VolumeName       string   `protobuf:"bytes,3,opt,name=volume_name,json=volumeName,proto3" json:"volume_name,omitempty"`
+	VolumeMode       string   `protobuf:"bytes,4,opt,name=volume_mode,json=volumeMode,proto3" json:"volume_mode,omitempty"`
+	AccessModes      []string `protobuf:"bytes,5,rep,name=access_modes,json=accessModes,proto3" json:"access_modes,omitempty"`
+	RequestedStorage string   `protobuf:"bytes,6,opt,name=requested_storage,json=requestedStorage,proto3" json:"requested_storage,omitempty"`
+	// capacity_storage is empty until the claim is bound.
+	CapacityStorage string                 `protobuf:"bytes,7,opt,name=capacity_storage,json=capacityStorage,proto3" json:"capacity_storage,omitempty"`
+	Conditions      []*KubernetesCondition `protobuf:"bytes,8,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) Reset() {
+	*x = KubernetesPersistentVolumeClaimDetail{}
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KubernetesPersistentVolumeClaimDetail) ProtoMessage() {}
+
+func (x *KubernetesPersistentVolumeClaimDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KubernetesPersistentVolumeClaimDetail.ProtoReflect.Descriptor instead.
+func (*KubernetesPersistentVolumeClaimDetail) Descriptor() ([]byte, []int) {
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetStorageClass() string {
+	if x != nil {
+		return x.StorageClass
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetVolumeName() string {
+	if x != nil {
+		return x.VolumeName
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetVolumeMode() string {
+	if x != nil {
+		return x.VolumeMode
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetAccessModes() []string {
+	if x != nil {
+		return x.AccessModes
+	}
+	return nil
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetRequestedStorage() string {
+	if x != nil {
+		return x.RequestedStorage
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetCapacityStorage() string {
+	if x != nil {
+		return x.CapacityStorage
+	}
+	return ""
+}
+
+func (x *KubernetesPersistentVolumeClaimDetail) GetConditions() []*KubernetesCondition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
+}
+
 type KubernetesPodDetail struct {
 	state          protoimpl.MessageState    `protogen:"open.v1"`
 	Phase          string                    `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"`
@@ -595,15 +962,16 @@ type KubernetesPodDetail struct {
 	RestartCount int32  `protobuf:"varint,9,opt,name=restart_count,json=restartCount,proto3" json:"restart_count,omitempty"`
 	// owner_kind / owner_name identify the controller that owns the pod, so a pod
 	// can be traced back to its workload.
-	OwnerKind     string `protobuf:"bytes,10,opt,name=owner_kind,json=ownerKind,proto3" json:"owner_kind,omitempty"`
-	OwnerName     string `protobuf:"bytes,11,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	OwnerKind     string                   `protobuf:"bytes,10,opt,name=owner_kind,json=ownerKind,proto3" json:"owner_kind,omitempty"`
+	OwnerName     string                   `protobuf:"bytes,11,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	VolumeClaims  []*KubernetesVolumeClaim `protobuf:"bytes,12,rep,name=volume_claims,json=volumeClaims,proto3" json:"volume_claims,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *KubernetesPodDetail) Reset() {
 	*x = KubernetesPodDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[7]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -615,7 +983,7 @@ func (x *KubernetesPodDetail) String() string {
 func (*KubernetesPodDetail) ProtoMessage() {}
 
 func (x *KubernetesPodDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[7]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -628,7 +996,7 @@ func (x *KubernetesPodDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesPodDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesPodDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{7}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *KubernetesPodDetail) GetPhase() string {
@@ -708,6 +1076,13 @@ func (x *KubernetesPodDetail) GetOwnerName() string {
 	return ""
 }
 
+func (x *KubernetesPodDetail) GetVolumeClaims() []*KubernetesVolumeClaim {
+	if x != nil {
+		return x.VolumeClaims
+	}
+	return nil
+}
+
 type KubernetesServicePort struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -721,7 +1096,7 @@ type KubernetesServicePort struct {
 
 func (x *KubernetesServicePort) Reset() {
 	*x = KubernetesServicePort{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[8]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +1108,7 @@ func (x *KubernetesServicePort) String() string {
 func (*KubernetesServicePort) ProtoMessage() {}
 
 func (x *KubernetesServicePort) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[8]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +1121,7 @@ func (x *KubernetesServicePort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesServicePort.ProtoReflect.Descriptor instead.
 func (*KubernetesServicePort) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{8}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *KubernetesServicePort) GetName() string {
@@ -800,7 +1175,7 @@ type KubernetesServiceDetail struct {
 
 func (x *KubernetesServiceDetail) Reset() {
 	*x = KubernetesServiceDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[9]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +1187,7 @@ func (x *KubernetesServiceDetail) String() string {
 func (*KubernetesServiceDetail) ProtoMessage() {}
 
 func (x *KubernetesServiceDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[9]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +1200,7 @@ func (x *KubernetesServiceDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesServiceDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesServiceDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{9}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *KubernetesServiceDetail) GetType() string {
@@ -881,7 +1256,7 @@ type KubernetesIngressBackend struct {
 
 func (x *KubernetesIngressBackend) Reset() {
 	*x = KubernetesIngressBackend{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[10]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -893,7 +1268,7 @@ func (x *KubernetesIngressBackend) String() string {
 func (*KubernetesIngressBackend) ProtoMessage() {}
 
 func (x *KubernetesIngressBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[10]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -906,7 +1281,7 @@ func (x *KubernetesIngressBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressBackend.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressBackend) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{10}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *KubernetesIngressBackend) GetServiceName() string {
@@ -941,7 +1316,7 @@ type KubernetesIngressPath struct {
 
 func (x *KubernetesIngressPath) Reset() {
 	*x = KubernetesIngressPath{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[11]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1328,7 @@ func (x *KubernetesIngressPath) String() string {
 func (*KubernetesIngressPath) ProtoMessage() {}
 
 func (x *KubernetesIngressPath) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[11]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1341,7 @@ func (x *KubernetesIngressPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressPath.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressPath) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{11}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *KubernetesIngressPath) GetPath() string {
@@ -1000,7 +1375,7 @@ type KubernetesIngressRule struct {
 
 func (x *KubernetesIngressRule) Reset() {
 	*x = KubernetesIngressRule{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[12]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1387,7 @@ func (x *KubernetesIngressRule) String() string {
 func (*KubernetesIngressRule) ProtoMessage() {}
 
 func (x *KubernetesIngressRule) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[12]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +1400,7 @@ func (x *KubernetesIngressRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressRule.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressRule) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{12}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *KubernetesIngressRule) GetHost() string {
@@ -1054,7 +1429,7 @@ type KubernetesIngressTLS struct {
 
 func (x *KubernetesIngressTLS) Reset() {
 	*x = KubernetesIngressTLS{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[13]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1066,7 +1441,7 @@ func (x *KubernetesIngressTLS) String() string {
 func (*KubernetesIngressTLS) ProtoMessage() {}
 
 func (x *KubernetesIngressTLS) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[13]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1079,7 +1454,7 @@ func (x *KubernetesIngressTLS) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressTLS.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressTLS) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{13}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *KubernetesIngressTLS) GetHosts() []string {
@@ -1108,7 +1483,7 @@ type KubernetesIngressDetail struct {
 
 func (x *KubernetesIngressDetail) Reset() {
 	*x = KubernetesIngressDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[14]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1120,7 +1495,7 @@ func (x *KubernetesIngressDetail) String() string {
 func (*KubernetesIngressDetail) ProtoMessage() {}
 
 func (x *KubernetesIngressDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[14]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1133,7 +1508,7 @@ func (x *KubernetesIngressDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{14}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *KubernetesIngressDetail) GetIngressClassName() string {
@@ -1176,7 +1551,7 @@ type KubernetesNodeCondition struct {
 
 func (x *KubernetesNodeCondition) Reset() {
 	*x = KubernetesNodeCondition{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[15]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1188,7 +1563,7 @@ func (x *KubernetesNodeCondition) String() string {
 func (*KubernetesNodeCondition) ProtoMessage() {}
 
 func (x *KubernetesNodeCondition) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[15]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1201,7 +1576,7 @@ func (x *KubernetesNodeCondition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesNodeCondition.ProtoReflect.Descriptor instead.
 func (*KubernetesNodeCondition) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{15}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *KubernetesNodeCondition) GetType() string {
@@ -1242,7 +1617,7 @@ type KubernetesNodeAddress struct {
 
 func (x *KubernetesNodeAddress) Reset() {
 	*x = KubernetesNodeAddress{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[16]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1629,7 @@ func (x *KubernetesNodeAddress) String() string {
 func (*KubernetesNodeAddress) ProtoMessage() {}
 
 func (x *KubernetesNodeAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[16]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1642,7 @@ func (x *KubernetesNodeAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesNodeAddress.ProtoReflect.Descriptor instead.
 func (*KubernetesNodeAddress) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{16}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *KubernetesNodeAddress) GetType() string {
@@ -1305,7 +1680,7 @@ type KubernetesNodeDetail struct {
 
 func (x *KubernetesNodeDetail) Reset() {
 	*x = KubernetesNodeDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[17]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1692,7 @@ func (x *KubernetesNodeDetail) String() string {
 func (*KubernetesNodeDetail) ProtoMessage() {}
 
 func (x *KubernetesNodeDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[17]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1705,7 @@ func (x *KubernetesNodeDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesNodeDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesNodeDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{17}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *KubernetesNodeDetail) GetReady() bool {
@@ -1412,7 +1787,7 @@ type KubernetesNamespaceDetail struct {
 
 func (x *KubernetesNamespaceDetail) Reset() {
 	*x = KubernetesNamespaceDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[18]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1799,7 @@ func (x *KubernetesNamespaceDetail) String() string {
 func (*KubernetesNamespaceDetail) ProtoMessage() {}
 
 func (x *KubernetesNamespaceDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[18]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1812,7 @@ func (x *KubernetesNamespaceDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesNamespaceDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesNamespaceDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{18}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *KubernetesNamespaceDetail) GetPhase() string {
@@ -1462,7 +1837,7 @@ type KubernetesJobDetail struct {
 
 func (x *KubernetesJobDetail) Reset() {
 	*x = KubernetesJobDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[19]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1474,7 +1849,7 @@ func (x *KubernetesJobDetail) String() string {
 func (*KubernetesJobDetail) ProtoMessage() {}
 
 func (x *KubernetesJobDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[19]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1487,7 +1862,7 @@ func (x *KubernetesJobDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesJobDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesJobDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{19}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *KubernetesJobDetail) GetActive() int32 {
@@ -1553,7 +1928,7 @@ type KubernetesCronJobDetail struct {
 
 func (x *KubernetesCronJobDetail) Reset() {
 	*x = KubernetesCronJobDetail{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[20]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1565,7 +1940,7 @@ func (x *KubernetesCronJobDetail) String() string {
 func (*KubernetesCronJobDetail) ProtoMessage() {}
 
 func (x *KubernetesCronJobDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[20]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1578,7 +1953,7 @@ func (x *KubernetesCronJobDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesCronJobDetail.ProtoReflect.Descriptor instead.
 func (*KubernetesCronJobDetail) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{20}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *KubernetesCronJobDetail) GetSchedule() string {
@@ -1642,15 +2017,17 @@ type KubernetesResource struct {
 	Job           *KubernetesJobDetail       `protobuf:"bytes,9,opt,name=job,proto3" json:"job,omitempty"`
 	CronJob       *KubernetesCronJobDetail   `protobuf:"bytes,10,opt,name=cron_job,json=cronJob,proto3" json:"cron_job,omitempty"`
 	// related_pods is the pods a workload owns, resolved through the controller
-	// ownership chain (Deployment -> ReplicaSet -> Pod, CronJob -> Job -> Pod).
-	RelatedPods   []*KubernetesResourceSummary `protobuf:"bytes,11,rep,name=related_pods,json=relatedPods,proto3" json:"related_pods,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// ownership chain (Deployment -> ReplicaSet -> Pod, CronJob -> Job -> Pod), or
+	// the pods that mount a volume claim.
+	RelatedPods           []*KubernetesResourceSummary           `protobuf:"bytes,11,rep,name=related_pods,json=relatedPods,proto3" json:"related_pods,omitempty"`
+	PersistentVolumeClaim *KubernetesPersistentVolumeClaimDetail `protobuf:"bytes,12,opt,name=persistent_volume_claim,json=persistentVolumeClaim,proto3" json:"persistent_volume_claim,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *KubernetesResource) Reset() {
 	*x = KubernetesResource{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[21]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1662,7 +2039,7 @@ func (x *KubernetesResource) String() string {
 func (*KubernetesResource) ProtoMessage() {}
 
 func (x *KubernetesResource) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[21]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1675,7 +2052,7 @@ func (x *KubernetesResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesResource.ProtoReflect.Descriptor instead.
 func (*KubernetesResource) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{21}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *KubernetesResource) GetSummary() *KubernetesResourceSummary {
@@ -1755,6 +2132,13 @@ func (x *KubernetesResource) GetRelatedPods() []*KubernetesResourceSummary {
 	return nil
 }
 
+func (x *KubernetesResource) GetPersistentVolumeClaim() *KubernetesPersistentVolumeClaimDetail {
+	if x != nil {
+		return x.PersistentVolumeClaim
+	}
+	return nil
+}
+
 type ListResourcesRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	ClusterId string                 `protobuf:"bytes,1,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
@@ -1772,7 +2156,7 @@ type ListResourcesRequest struct {
 
 func (x *ListResourcesRequest) Reset() {
 	*x = ListResourcesRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[22]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1784,7 +2168,7 @@ func (x *ListResourcesRequest) String() string {
 func (*ListResourcesRequest) ProtoMessage() {}
 
 func (x *ListResourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[22]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1797,7 +2181,7 @@ func (x *ListResourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListResourcesRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{22}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListResourcesRequest) GetClusterId() string {
@@ -1845,7 +2229,7 @@ type ListResourcesResponse struct {
 
 func (x *ListResourcesResponse) Reset() {
 	*x = ListResourcesResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[23]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1857,7 +2241,7 @@ func (x *ListResourcesResponse) String() string {
 func (*ListResourcesResponse) ProtoMessage() {}
 
 func (x *ListResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[23]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1870,7 +2254,7 @@ func (x *ListResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{23}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListResourcesResponse) GetResources() []*KubernetesResourceSummary {
@@ -1899,7 +2283,7 @@ type GetResourceRequest struct {
 
 func (x *GetResourceRequest) Reset() {
 	*x = GetResourceRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[24]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1911,7 +2295,7 @@ func (x *GetResourceRequest) String() string {
 func (*GetResourceRequest) ProtoMessage() {}
 
 func (x *GetResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[24]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1924,7 +2308,7 @@ func (x *GetResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetResourceRequest.ProtoReflect.Descriptor instead.
 func (*GetResourceRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{24}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetResourceRequest) GetClusterId() string {
@@ -1964,7 +2348,7 @@ type GetResourceResponse struct {
 
 func (x *GetResourceResponse) Reset() {
 	*x = GetResourceResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[25]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1976,7 +2360,7 @@ func (x *GetResourceResponse) String() string {
 func (*GetResourceResponse) ProtoMessage() {}
 
 func (x *GetResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[25]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1989,7 +2373,7 @@ func (x *GetResourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetResourceResponse.ProtoReflect.Descriptor instead.
 func (*GetResourceResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{25}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetResourceResponse) GetResource() *KubernetesResource {
@@ -2019,7 +2403,7 @@ type KubernetesEvent struct {
 
 func (x *KubernetesEvent) Reset() {
 	*x = KubernetesEvent{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[26]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2031,7 +2415,7 @@ func (x *KubernetesEvent) String() string {
 func (*KubernetesEvent) ProtoMessage() {}
 
 func (x *KubernetesEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[26]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2044,7 +2428,7 @@ func (x *KubernetesEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesEvent.ProtoReflect.Descriptor instead.
 func (*KubernetesEvent) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{26}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *KubernetesEvent) GetNamespace() string {
@@ -2152,7 +2536,7 @@ type ListResourceEventsRequest struct {
 
 func (x *ListResourceEventsRequest) Reset() {
 	*x = ListResourceEventsRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[27]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2164,7 +2548,7 @@ func (x *ListResourceEventsRequest) String() string {
 func (*ListResourceEventsRequest) ProtoMessage() {}
 
 func (x *ListResourceEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[27]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2177,7 +2561,7 @@ func (x *ListResourceEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListResourceEventsRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{27}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListResourceEventsRequest) GetClusterId() string {
@@ -2239,7 +2623,7 @@ type ListResourceEventsResponse struct {
 
 func (x *ListResourceEventsResponse) Reset() {
 	*x = ListResourceEventsResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[28]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2251,7 +2635,7 @@ func (x *ListResourceEventsResponse) String() string {
 func (*ListResourceEventsResponse) ProtoMessage() {}
 
 func (x *ListResourceEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[28]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2264,7 +2648,7 @@ func (x *ListResourceEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListResourceEventsResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{28}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListResourceEventsResponse) GetEvents() []*KubernetesEvent {
@@ -2301,7 +2685,7 @@ type GetPodLogsRequest struct {
 
 func (x *GetPodLogsRequest) Reset() {
 	*x = GetPodLogsRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[29]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2313,7 +2697,7 @@ func (x *GetPodLogsRequest) String() string {
 func (*GetPodLogsRequest) ProtoMessage() {}
 
 func (x *GetPodLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[29]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2326,7 +2710,7 @@ func (x *GetPodLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPodLogsRequest.ProtoReflect.Descriptor instead.
 func (*GetPodLogsRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{29}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetPodLogsRequest) GetClusterId() string {
@@ -2396,7 +2780,7 @@ type GetPodLogsResponse struct {
 
 func (x *GetPodLogsResponse) Reset() {
 	*x = GetPodLogsResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2408,7 +2792,7 @@ func (x *GetPodLogsResponse) String() string {
 func (*GetPodLogsResponse) ProtoMessage() {}
 
 func (x *GetPodLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[30]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2421,7 +2805,7 @@ func (x *GetPodLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPodLogsResponse.ProtoReflect.Descriptor instead.
 func (*GetPodLogsResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{30}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetPodLogsResponse) GetPodName() string {
@@ -2495,7 +2879,7 @@ type ExecPodRequest struct {
 
 func (x *ExecPodRequest) Reset() {
 	*x = ExecPodRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[31]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2507,7 +2891,7 @@ func (x *ExecPodRequest) String() string {
 func (*ExecPodRequest) ProtoMessage() {}
 
 func (x *ExecPodRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[31]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2520,7 +2904,7 @@ func (x *ExecPodRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecPodRequest.ProtoReflect.Descriptor instead.
 func (*ExecPodRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{31}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ExecPodRequest) GetClusterId() string {
@@ -2585,7 +2969,7 @@ type ExecPodResponse struct {
 
 func (x *ExecPodResponse) Reset() {
 	*x = ExecPodResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[32]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2597,7 +2981,7 @@ func (x *ExecPodResponse) String() string {
 func (*ExecPodResponse) ProtoMessage() {}
 
 func (x *ExecPodResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[32]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2610,7 +2994,7 @@ func (x *ExecPodResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecPodResponse.ProtoReflect.Descriptor instead.
 func (*ExecPodResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{32}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ExecPodResponse) GetPodName() string {
@@ -2705,7 +3089,7 @@ type KubernetesWriteOutcome struct {
 
 func (x *KubernetesWriteOutcome) Reset() {
 	*x = KubernetesWriteOutcome{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[33]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2717,7 +3101,7 @@ func (x *KubernetesWriteOutcome) String() string {
 func (*KubernetesWriteOutcome) ProtoMessage() {}
 
 func (x *KubernetesWriteOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[33]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2730,7 +3114,7 @@ func (x *KubernetesWriteOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesWriteOutcome.ProtoReflect.Descriptor instead.
 func (*KubernetesWriteOutcome) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{33}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *KubernetesWriteOutcome) GetAccepted() bool {
@@ -2809,7 +3193,7 @@ type KubernetesRolloutStatus struct {
 
 func (x *KubernetesRolloutStatus) Reset() {
 	*x = KubernetesRolloutStatus{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[34]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2821,7 +3205,7 @@ func (x *KubernetesRolloutStatus) String() string {
 func (*KubernetesRolloutStatus) ProtoMessage() {}
 
 func (x *KubernetesRolloutStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[34]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2834,7 +3218,7 @@ func (x *KubernetesRolloutStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesRolloutStatus.ProtoReflect.Descriptor instead.
 func (*KubernetesRolloutStatus) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{34}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *KubernetesRolloutStatus) GetDesiredReplicas() int32 {
@@ -2900,7 +3284,7 @@ type KubernetesFieldChange struct {
 
 func (x *KubernetesFieldChange) Reset() {
 	*x = KubernetesFieldChange{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[35]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2912,7 +3296,7 @@ func (x *KubernetesFieldChange) String() string {
 func (*KubernetesFieldChange) ProtoMessage() {}
 
 func (x *KubernetesFieldChange) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[35]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2925,7 +3309,7 @@ func (x *KubernetesFieldChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesFieldChange.ProtoReflect.Descriptor instead.
 func (*KubernetesFieldChange) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{35}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *KubernetesFieldChange) GetField() string {
@@ -2966,7 +3350,7 @@ type KubernetesWriteRequestBase struct {
 
 func (x *KubernetesWriteRequestBase) Reset() {
 	*x = KubernetesWriteRequestBase{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[36]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2978,7 +3362,7 @@ func (x *KubernetesWriteRequestBase) String() string {
 func (*KubernetesWriteRequestBase) ProtoMessage() {}
 
 func (x *KubernetesWriteRequestBase) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[36]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2991,7 +3375,7 @@ func (x *KubernetesWriteRequestBase) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesWriteRequestBase.ProtoReflect.Descriptor instead.
 func (*KubernetesWriteRequestBase) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{36}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *KubernetesWriteRequestBase) GetClusterId() string {
@@ -3035,7 +3419,7 @@ type UpdateWorkloadImageRequest struct {
 
 func (x *UpdateWorkloadImageRequest) Reset() {
 	*x = UpdateWorkloadImageRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[37]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3047,7 +3431,7 @@ func (x *UpdateWorkloadImageRequest) String() string {
 func (*UpdateWorkloadImageRequest) ProtoMessage() {}
 
 func (x *UpdateWorkloadImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[37]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3060,7 +3444,7 @@ func (x *UpdateWorkloadImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkloadImageRequest.ProtoReflect.Descriptor instead.
 func (*UpdateWorkloadImageRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{37}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UpdateWorkloadImageRequest) GetTarget() *KubernetesWriteRequestBase {
@@ -3101,7 +3485,7 @@ type UpdateWorkloadImageResponse struct {
 
 func (x *UpdateWorkloadImageResponse) Reset() {
 	*x = UpdateWorkloadImageResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[38]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3113,7 +3497,7 @@ func (x *UpdateWorkloadImageResponse) String() string {
 func (*UpdateWorkloadImageResponse) ProtoMessage() {}
 
 func (x *UpdateWorkloadImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[38]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3126,7 +3510,7 @@ func (x *UpdateWorkloadImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkloadImageResponse.ProtoReflect.Descriptor instead.
 func (*UpdateWorkloadImageResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{38}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *UpdateWorkloadImageResponse) GetOutcome() *KubernetesWriteOutcome {
@@ -3157,7 +3541,7 @@ type ScaleWorkloadRequest struct {
 
 func (x *ScaleWorkloadRequest) Reset() {
 	*x = ScaleWorkloadRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[39]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3169,7 +3553,7 @@ func (x *ScaleWorkloadRequest) String() string {
 func (*ScaleWorkloadRequest) ProtoMessage() {}
 
 func (x *ScaleWorkloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[39]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3182,7 +3566,7 @@ func (x *ScaleWorkloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScaleWorkloadRequest.ProtoReflect.Descriptor instead.
 func (*ScaleWorkloadRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{39}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ScaleWorkloadRequest) GetTarget() *KubernetesWriteRequestBase {
@@ -3216,7 +3600,7 @@ type ScaleWorkloadResponse struct {
 
 func (x *ScaleWorkloadResponse) Reset() {
 	*x = ScaleWorkloadResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[40]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3228,7 +3612,7 @@ func (x *ScaleWorkloadResponse) String() string {
 func (*ScaleWorkloadResponse) ProtoMessage() {}
 
 func (x *ScaleWorkloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[40]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3241,7 +3625,7 @@ func (x *ScaleWorkloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScaleWorkloadResponse.ProtoReflect.Descriptor instead.
 func (*ScaleWorkloadResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{40}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ScaleWorkloadResponse) GetOutcome() *KubernetesWriteOutcome {
@@ -3269,7 +3653,7 @@ type RestartWorkloadRequest struct {
 
 func (x *RestartWorkloadRequest) Reset() {
 	*x = RestartWorkloadRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[41]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3281,7 +3665,7 @@ func (x *RestartWorkloadRequest) String() string {
 func (*RestartWorkloadRequest) ProtoMessage() {}
 
 func (x *RestartWorkloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[41]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3294,7 +3678,7 @@ func (x *RestartWorkloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartWorkloadRequest.ProtoReflect.Descriptor instead.
 func (*RestartWorkloadRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{41}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RestartWorkloadRequest) GetTarget() *KubernetesWriteRequestBase {
@@ -3321,7 +3705,7 @@ type RestartWorkloadResponse struct {
 
 func (x *RestartWorkloadResponse) Reset() {
 	*x = RestartWorkloadResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[42]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3333,7 +3717,7 @@ func (x *RestartWorkloadResponse) String() string {
 func (*RestartWorkloadResponse) ProtoMessage() {}
 
 func (x *RestartWorkloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[42]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3346,7 +3730,7 @@ func (x *RestartWorkloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartWorkloadResponse.ProtoReflect.Descriptor instead.
 func (*RestartWorkloadResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{42}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *RestartWorkloadResponse) GetOutcome() *KubernetesWriteOutcome {
@@ -3376,7 +3760,7 @@ type KubernetesIngressRoute struct {
 
 func (x *KubernetesIngressRoute) Reset() {
 	*x = KubernetesIngressRoute{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[43]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3388,7 +3772,7 @@ func (x *KubernetesIngressRoute) String() string {
 func (*KubernetesIngressRoute) ProtoMessage() {}
 
 func (x *KubernetesIngressRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[43]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3401,7 +3785,7 @@ func (x *KubernetesIngressRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KubernetesIngressRoute.ProtoReflect.Descriptor instead.
 func (*KubernetesIngressRoute) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{43}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *KubernetesIngressRoute) GetRules() []*KubernetesIngressRule {
@@ -3431,7 +3815,7 @@ type UpdateIngressRequest struct {
 
 func (x *UpdateIngressRequest) Reset() {
 	*x = UpdateIngressRequest{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[44]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3443,7 +3827,7 @@ func (x *UpdateIngressRequest) String() string {
 func (*UpdateIngressRequest) ProtoMessage() {}
 
 func (x *UpdateIngressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[44]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3456,7 +3840,7 @@ func (x *UpdateIngressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIngressRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIngressRequest) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{44}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *UpdateIngressRequest) GetTarget() *KubernetesWriteRequestBase {
@@ -3483,7 +3867,7 @@ type UpdateIngressResponse struct {
 
 func (x *UpdateIngressResponse) Reset() {
 	*x = UpdateIngressResponse{}
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[45]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3495,7 +3879,7 @@ func (x *UpdateIngressResponse) String() string {
 func (*UpdateIngressResponse) ProtoMessage() {}
 
 func (x *UpdateIngressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_neoline_v1_kubernetes_proto_msgTypes[45]
+	mi := &file_neoline_v1_kubernetes_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3508,7 +3892,7 @@ func (x *UpdateIngressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIngressResponse.ProtoReflect.Descriptor instead.
 func (*UpdateIngressResponse) Descriptor() ([]byte, []int) {
-	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{45}
+	return file_neoline_v1_kubernetes_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdateIngressResponse) GetOutcome() *KubernetesWriteOutcome {
@@ -3538,7 +3922,7 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"serverHost\"\x15\n" +
 	"\x13ListClustersRequest\"Q\n" +
 	"\x14ListClustersResponse\x129\n" +
-	"\bclusters\x18\x01 \x03(\v2\x1d.neoline.v1.KubernetesClusterR\bclusters\"\xcc\x03\n" +
+	"\bclusters\x18\x01 \x03(\v2\x1d.neoline.v1.KubernetesClusterR\bclusters\"\xe4\x03\n" +
 	"\x19KubernetesResourceSummary\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
@@ -3554,7 +3938,8 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"\x06status\x18\t \x01(\tR\x06status\x12\x16\n" +
 	"\x06images\x18\n" +
 	" \x03(\tR\x06images\x12\x1b\n" +
-	"\tnode_name\x18\v \x01(\tR\bnodeName\x1a9\n" +
+	"\tnode_name\x18\v \x01(\tR\bnodeName\x12\x16\n" +
+	"\x06reason\x18\f \x01(\tR\x06reason\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa8\x01\n" +
@@ -3569,7 +3954,7 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
-	"\amessage\x18\x04 \x01(\tR\amessage\"\x89\x03\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\xc3\x04\n" +
 	"\x18KubernetesWorkloadDetail\x12?\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\v2\x1f.neoline.v1.KubernetesContainerR\n" +
@@ -3581,7 +3966,46 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"\bstrategy\x18\x06 \x01(\tR\bstrategy\x12\x1a\n" +
 	"\bselector\x18\a \x01(\tR\bselector\x12%\n" +
 	"\x0erollout_status\x18\b \x01(\tR\rrolloutStatus\x12!\n" +
-	"\frestarted_at\x18\t \x01(\tR\vrestartedAt\"\xc7\x03\n" +
+	"\frestarted_at\x18\t \x01(\tR\vrestartedAt\x12/\n" +
+	"\x13observed_generation\x18\n" +
+	" \x01(\x03R\x12observedGeneration\x12?\n" +
+	"\n" +
+	"conditions\x18\v \x03(\v2\x1f.neoline.v1.KubernetesConditionR\n" +
+	"conditions\x12F\n" +
+	"\rvolume_claims\x18\f \x03(\v2!.neoline.v1.KubernetesVolumeClaimR\fvolumeClaims\"s\n" +
+	"\x13KubernetesCondition\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\xcd\x01\n" +
+	"\x15KubernetesVolumeClaim\x12\x1f\n" +
+	"\vvolume_name\x18\x01 \x01(\tR\n" +
+	"volumeName\x12\x1d\n" +
+	"\n" +
+	"claim_name\x18\x02 \x01(\tR\tclaimName\x12\x1c\n" +
+	"\tgenerated\x18\x03 \x01(\bR\tgenerated\x12\x1b\n" +
+	"\tread_only\x18\x04 \x01(\bR\breadOnly\x129\n" +
+	"\x06mounts\x18\x05 \x03(\v2!.neoline.v1.KubernetesVolumeMountR\x06mounts\"\xa4\x01\n" +
+	"\x15KubernetesVolumeMount\x12\x1c\n" +
+	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x1d\n" +
+	"\n" +
+	"mount_path\x18\x02 \x01(\tR\tmountPath\x12\x19\n" +
+	"\bsub_path\x18\x03 \x01(\tR\asubPath\x12\x1b\n" +
+	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x16\n" +
+	"\x06device\x18\x05 \x01(\bR\x06device\"\xe0\x02\n" +
+	"%KubernetesPersistentVolumeClaimDetail\x12\x14\n" +
+	"\x05phase\x18\x01 \x01(\tR\x05phase\x12#\n" +
+	"\rstorage_class\x18\x02 \x01(\tR\fstorageClass\x12\x1f\n" +
+	"\vvolume_name\x18\x03 \x01(\tR\n" +
+	"volumeName\x12\x1f\n" +
+	"\vvolume_mode\x18\x04 \x01(\tR\n" +
+	"volumeMode\x12!\n" +
+	"\faccess_modes\x18\x05 \x03(\tR\vaccessModes\x12+\n" +
+	"\x11requested_storage\x18\x06 \x01(\tR\x10requestedStorage\x12)\n" +
+	"\x10capacity_storage\x18\a \x01(\tR\x0fcapacityStorage\x12?\n" +
+	"\n" +
+	"conditions\x18\b \x03(\v2\x1f.neoline.v1.KubernetesConditionR\n" +
+	"conditions\"\x8f\x04\n" +
 	"\x13KubernetesPodDetail\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x15\n" +
@@ -3600,7 +4024,8 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"owner_kind\x18\n" +
 	" \x01(\tR\townerKind\x12\x1d\n" +
 	"\n" +
-	"owner_name\x18\v \x01(\tR\townerName\"\x99\x01\n" +
+	"owner_name\x18\v \x01(\tR\townerName\x12F\n" +
+	"\rvolume_claims\x18\f \x03(\v2!.neoline.v1.KubernetesVolumeClaimR\fvolumeClaims\"\x99\x01\n" +
 	"\x15KubernetesServicePort\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12\x12\n" +
@@ -3678,7 +4103,7 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"\asuspend\x18\x03 \x01(\bR\asuspend\x12-\n" +
 	"\x12concurrency_policy\x18\x04 \x01(\tR\x11concurrencyPolicy\x12H\n" +
 	"\x12last_schedule_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x10lastScheduleTime\x12\x16\n" +
-	"\x06active\x18\x06 \x01(\x05R\x06active\"\x9c\x06\n" +
+	"\x06active\x18\x06 \x01(\x05R\x06active\"\x87\a\n" +
 	"\x12KubernetesResource\x12?\n" +
 	"\asummary\x18\x01 \x01(\v2%.neoline.v1.KubernetesResourceSummaryR\asummary\x12Q\n" +
 	"\vannotations\x18\x02 \x03(\v2/.neoline.v1.KubernetesResource.AnnotationsEntryR\vannotations\x12@\n" +
@@ -3691,7 +4116,8 @@ const file_neoline_v1_kubernetes_proto_rawDesc = "" +
 	"\x03job\x18\t \x01(\v2\x1f.neoline.v1.KubernetesJobDetailR\x03job\x12>\n" +
 	"\bcron_job\x18\n" +
 	" \x01(\v2#.neoline.v1.KubernetesCronJobDetailR\acronJob\x12H\n" +
-	"\frelated_pods\x18\v \x03(\v2%.neoline.v1.KubernetesResourceSummaryR\vrelatedPods\x1a>\n" +
+	"\frelated_pods\x18\v \x03(\v2%.neoline.v1.KubernetesResourceSummaryR\vrelatedPods\x12i\n" +
+	"\x17persistent_volume_claim\x18\f \x01(\v21.neoline.v1.KubernetesPersistentVolumeClaimDetailR\x15persistentVolumeClaim\x1a>\n" +
 	"\x10AnnotationsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x01\n" +
@@ -3864,136 +4290,146 @@ func file_neoline_v1_kubernetes_proto_rawDescGZIP() []byte {
 	return file_neoline_v1_kubernetes_proto_rawDescData
 }
 
-var file_neoline_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
+var file_neoline_v1_kubernetes_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_neoline_v1_kubernetes_proto_goTypes = []any{
-	(*KubernetesCluster)(nil),           // 0: neoline.v1.KubernetesCluster
-	(*ListClustersRequest)(nil),         // 1: neoline.v1.ListClustersRequest
-	(*ListClustersResponse)(nil),        // 2: neoline.v1.ListClustersResponse
-	(*KubernetesResourceSummary)(nil),   // 3: neoline.v1.KubernetesResourceSummary
-	(*KubernetesContainer)(nil),         // 4: neoline.v1.KubernetesContainer
-	(*KubernetesPodCondition)(nil),      // 5: neoline.v1.KubernetesPodCondition
-	(*KubernetesWorkloadDetail)(nil),    // 6: neoline.v1.KubernetesWorkloadDetail
-	(*KubernetesPodDetail)(nil),         // 7: neoline.v1.KubernetesPodDetail
-	(*KubernetesServicePort)(nil),       // 8: neoline.v1.KubernetesServicePort
-	(*KubernetesServiceDetail)(nil),     // 9: neoline.v1.KubernetesServiceDetail
-	(*KubernetesIngressBackend)(nil),    // 10: neoline.v1.KubernetesIngressBackend
-	(*KubernetesIngressPath)(nil),       // 11: neoline.v1.KubernetesIngressPath
-	(*KubernetesIngressRule)(nil),       // 12: neoline.v1.KubernetesIngressRule
-	(*KubernetesIngressTLS)(nil),        // 13: neoline.v1.KubernetesIngressTLS
-	(*KubernetesIngressDetail)(nil),     // 14: neoline.v1.KubernetesIngressDetail
-	(*KubernetesNodeCondition)(nil),     // 15: neoline.v1.KubernetesNodeCondition
-	(*KubernetesNodeAddress)(nil),       // 16: neoline.v1.KubernetesNodeAddress
-	(*KubernetesNodeDetail)(nil),        // 17: neoline.v1.KubernetesNodeDetail
-	(*KubernetesNamespaceDetail)(nil),   // 18: neoline.v1.KubernetesNamespaceDetail
-	(*KubernetesJobDetail)(nil),         // 19: neoline.v1.KubernetesJobDetail
-	(*KubernetesCronJobDetail)(nil),     // 20: neoline.v1.KubernetesCronJobDetail
-	(*KubernetesResource)(nil),          // 21: neoline.v1.KubernetesResource
-	(*ListResourcesRequest)(nil),        // 22: neoline.v1.ListResourcesRequest
-	(*ListResourcesResponse)(nil),       // 23: neoline.v1.ListResourcesResponse
-	(*GetResourceRequest)(nil),          // 24: neoline.v1.GetResourceRequest
-	(*GetResourceResponse)(nil),         // 25: neoline.v1.GetResourceResponse
-	(*KubernetesEvent)(nil),             // 26: neoline.v1.KubernetesEvent
-	(*ListResourceEventsRequest)(nil),   // 27: neoline.v1.ListResourceEventsRequest
-	(*ListResourceEventsResponse)(nil),  // 28: neoline.v1.ListResourceEventsResponse
-	(*GetPodLogsRequest)(nil),           // 29: neoline.v1.GetPodLogsRequest
-	(*GetPodLogsResponse)(nil),          // 30: neoline.v1.GetPodLogsResponse
-	(*ExecPodRequest)(nil),              // 31: neoline.v1.ExecPodRequest
-	(*ExecPodResponse)(nil),             // 32: neoline.v1.ExecPodResponse
-	(*KubernetesWriteOutcome)(nil),      // 33: neoline.v1.KubernetesWriteOutcome
-	(*KubernetesRolloutStatus)(nil),     // 34: neoline.v1.KubernetesRolloutStatus
-	(*KubernetesFieldChange)(nil),       // 35: neoline.v1.KubernetesFieldChange
-	(*KubernetesWriteRequestBase)(nil),  // 36: neoline.v1.KubernetesWriteRequestBase
-	(*UpdateWorkloadImageRequest)(nil),  // 37: neoline.v1.UpdateWorkloadImageRequest
-	(*UpdateWorkloadImageResponse)(nil), // 38: neoline.v1.UpdateWorkloadImageResponse
-	(*ScaleWorkloadRequest)(nil),        // 39: neoline.v1.ScaleWorkloadRequest
-	(*ScaleWorkloadResponse)(nil),       // 40: neoline.v1.ScaleWorkloadResponse
-	(*RestartWorkloadRequest)(nil),      // 41: neoline.v1.RestartWorkloadRequest
-	(*RestartWorkloadResponse)(nil),     // 42: neoline.v1.RestartWorkloadResponse
-	(*KubernetesIngressRoute)(nil),      // 43: neoline.v1.KubernetesIngressRoute
-	(*UpdateIngressRequest)(nil),        // 44: neoline.v1.UpdateIngressRequest
-	(*UpdateIngressResponse)(nil),       // 45: neoline.v1.UpdateIngressResponse
-	nil,                                 // 46: neoline.v1.KubernetesResourceSummary.LabelsEntry
-	nil,                                 // 47: neoline.v1.KubernetesServiceDetail.SelectorEntry
-	nil,                                 // 48: neoline.v1.KubernetesResource.AnnotationsEntry
-	(*timestamppb.Timestamp)(nil),       // 49: google.protobuf.Timestamp
+	(*KubernetesCluster)(nil),                     // 0: neoline.v1.KubernetesCluster
+	(*ListClustersRequest)(nil),                   // 1: neoline.v1.ListClustersRequest
+	(*ListClustersResponse)(nil),                  // 2: neoline.v1.ListClustersResponse
+	(*KubernetesResourceSummary)(nil),             // 3: neoline.v1.KubernetesResourceSummary
+	(*KubernetesContainer)(nil),                   // 4: neoline.v1.KubernetesContainer
+	(*KubernetesPodCondition)(nil),                // 5: neoline.v1.KubernetesPodCondition
+	(*KubernetesWorkloadDetail)(nil),              // 6: neoline.v1.KubernetesWorkloadDetail
+	(*KubernetesCondition)(nil),                   // 7: neoline.v1.KubernetesCondition
+	(*KubernetesVolumeClaim)(nil),                 // 8: neoline.v1.KubernetesVolumeClaim
+	(*KubernetesVolumeMount)(nil),                 // 9: neoline.v1.KubernetesVolumeMount
+	(*KubernetesPersistentVolumeClaimDetail)(nil), // 10: neoline.v1.KubernetesPersistentVolumeClaimDetail
+	(*KubernetesPodDetail)(nil),                   // 11: neoline.v1.KubernetesPodDetail
+	(*KubernetesServicePort)(nil),                 // 12: neoline.v1.KubernetesServicePort
+	(*KubernetesServiceDetail)(nil),               // 13: neoline.v1.KubernetesServiceDetail
+	(*KubernetesIngressBackend)(nil),              // 14: neoline.v1.KubernetesIngressBackend
+	(*KubernetesIngressPath)(nil),                 // 15: neoline.v1.KubernetesIngressPath
+	(*KubernetesIngressRule)(nil),                 // 16: neoline.v1.KubernetesIngressRule
+	(*KubernetesIngressTLS)(nil),                  // 17: neoline.v1.KubernetesIngressTLS
+	(*KubernetesIngressDetail)(nil),               // 18: neoline.v1.KubernetesIngressDetail
+	(*KubernetesNodeCondition)(nil),               // 19: neoline.v1.KubernetesNodeCondition
+	(*KubernetesNodeAddress)(nil),                 // 20: neoline.v1.KubernetesNodeAddress
+	(*KubernetesNodeDetail)(nil),                  // 21: neoline.v1.KubernetesNodeDetail
+	(*KubernetesNamespaceDetail)(nil),             // 22: neoline.v1.KubernetesNamespaceDetail
+	(*KubernetesJobDetail)(nil),                   // 23: neoline.v1.KubernetesJobDetail
+	(*KubernetesCronJobDetail)(nil),               // 24: neoline.v1.KubernetesCronJobDetail
+	(*KubernetesResource)(nil),                    // 25: neoline.v1.KubernetesResource
+	(*ListResourcesRequest)(nil),                  // 26: neoline.v1.ListResourcesRequest
+	(*ListResourcesResponse)(nil),                 // 27: neoline.v1.ListResourcesResponse
+	(*GetResourceRequest)(nil),                    // 28: neoline.v1.GetResourceRequest
+	(*GetResourceResponse)(nil),                   // 29: neoline.v1.GetResourceResponse
+	(*KubernetesEvent)(nil),                       // 30: neoline.v1.KubernetesEvent
+	(*ListResourceEventsRequest)(nil),             // 31: neoline.v1.ListResourceEventsRequest
+	(*ListResourceEventsResponse)(nil),            // 32: neoline.v1.ListResourceEventsResponse
+	(*GetPodLogsRequest)(nil),                     // 33: neoline.v1.GetPodLogsRequest
+	(*GetPodLogsResponse)(nil),                    // 34: neoline.v1.GetPodLogsResponse
+	(*ExecPodRequest)(nil),                        // 35: neoline.v1.ExecPodRequest
+	(*ExecPodResponse)(nil),                       // 36: neoline.v1.ExecPodResponse
+	(*KubernetesWriteOutcome)(nil),                // 37: neoline.v1.KubernetesWriteOutcome
+	(*KubernetesRolloutStatus)(nil),               // 38: neoline.v1.KubernetesRolloutStatus
+	(*KubernetesFieldChange)(nil),                 // 39: neoline.v1.KubernetesFieldChange
+	(*KubernetesWriteRequestBase)(nil),            // 40: neoline.v1.KubernetesWriteRequestBase
+	(*UpdateWorkloadImageRequest)(nil),            // 41: neoline.v1.UpdateWorkloadImageRequest
+	(*UpdateWorkloadImageResponse)(nil),           // 42: neoline.v1.UpdateWorkloadImageResponse
+	(*ScaleWorkloadRequest)(nil),                  // 43: neoline.v1.ScaleWorkloadRequest
+	(*ScaleWorkloadResponse)(nil),                 // 44: neoline.v1.ScaleWorkloadResponse
+	(*RestartWorkloadRequest)(nil),                // 45: neoline.v1.RestartWorkloadRequest
+	(*RestartWorkloadResponse)(nil),               // 46: neoline.v1.RestartWorkloadResponse
+	(*KubernetesIngressRoute)(nil),                // 47: neoline.v1.KubernetesIngressRoute
+	(*UpdateIngressRequest)(nil),                  // 48: neoline.v1.UpdateIngressRequest
+	(*UpdateIngressResponse)(nil),                 // 49: neoline.v1.UpdateIngressResponse
+	nil,                                           // 50: neoline.v1.KubernetesResourceSummary.LabelsEntry
+	nil,                                           // 51: neoline.v1.KubernetesServiceDetail.SelectorEntry
+	nil,                                           // 52: neoline.v1.KubernetesResource.AnnotationsEntry
+	(*timestamppb.Timestamp)(nil),                 // 53: google.protobuf.Timestamp
 }
 var file_neoline_v1_kubernetes_proto_depIdxs = []int32{
 	0,  // 0: neoline.v1.ListClustersResponse.clusters:type_name -> neoline.v1.KubernetesCluster
-	49, // 1: neoline.v1.KubernetesResourceSummary.created_at:type_name -> google.protobuf.Timestamp
-	46, // 2: neoline.v1.KubernetesResourceSummary.labels:type_name -> neoline.v1.KubernetesResourceSummary.LabelsEntry
+	53, // 1: neoline.v1.KubernetesResourceSummary.created_at:type_name -> google.protobuf.Timestamp
+	50, // 2: neoline.v1.KubernetesResourceSummary.labels:type_name -> neoline.v1.KubernetesResourceSummary.LabelsEntry
 	4,  // 3: neoline.v1.KubernetesWorkloadDetail.containers:type_name -> neoline.v1.KubernetesContainer
-	4,  // 4: neoline.v1.KubernetesPodDetail.containers:type_name -> neoline.v1.KubernetesContainer
-	4,  // 5: neoline.v1.KubernetesPodDetail.init_containers:type_name -> neoline.v1.KubernetesContainer
-	5,  // 6: neoline.v1.KubernetesPodDetail.conditions:type_name -> neoline.v1.KubernetesPodCondition
-	8,  // 7: neoline.v1.KubernetesServiceDetail.ports:type_name -> neoline.v1.KubernetesServicePort
-	47, // 8: neoline.v1.KubernetesServiceDetail.selector:type_name -> neoline.v1.KubernetesServiceDetail.SelectorEntry
-	10, // 9: neoline.v1.KubernetesIngressPath.backend:type_name -> neoline.v1.KubernetesIngressBackend
-	11, // 10: neoline.v1.KubernetesIngressRule.paths:type_name -> neoline.v1.KubernetesIngressPath
-	12, // 11: neoline.v1.KubernetesIngressDetail.rules:type_name -> neoline.v1.KubernetesIngressRule
-	13, // 12: neoline.v1.KubernetesIngressDetail.tls:type_name -> neoline.v1.KubernetesIngressTLS
-	15, // 13: neoline.v1.KubernetesNodeDetail.conditions:type_name -> neoline.v1.KubernetesNodeCondition
-	16, // 14: neoline.v1.KubernetesNodeDetail.addresses:type_name -> neoline.v1.KubernetesNodeAddress
-	49, // 15: neoline.v1.KubernetesJobDetail.start_time:type_name -> google.protobuf.Timestamp
-	49, // 16: neoline.v1.KubernetesJobDetail.completion_time:type_name -> google.protobuf.Timestamp
-	49, // 17: neoline.v1.KubernetesCronJobDetail.last_schedule_time:type_name -> google.protobuf.Timestamp
-	3,  // 18: neoline.v1.KubernetesResource.summary:type_name -> neoline.v1.KubernetesResourceSummary
-	48, // 19: neoline.v1.KubernetesResource.annotations:type_name -> neoline.v1.KubernetesResource.AnnotationsEntry
-	6,  // 20: neoline.v1.KubernetesResource.workload:type_name -> neoline.v1.KubernetesWorkloadDetail
-	7,  // 21: neoline.v1.KubernetesResource.pod:type_name -> neoline.v1.KubernetesPodDetail
-	9,  // 22: neoline.v1.KubernetesResource.service:type_name -> neoline.v1.KubernetesServiceDetail
-	14, // 23: neoline.v1.KubernetesResource.ingress:type_name -> neoline.v1.KubernetesIngressDetail
-	17, // 24: neoline.v1.KubernetesResource.node:type_name -> neoline.v1.KubernetesNodeDetail
-	18, // 25: neoline.v1.KubernetesResource.namespace_info:type_name -> neoline.v1.KubernetesNamespaceDetail
-	19, // 26: neoline.v1.KubernetesResource.job:type_name -> neoline.v1.KubernetesJobDetail
-	20, // 27: neoline.v1.KubernetesResource.cron_job:type_name -> neoline.v1.KubernetesCronJobDetail
-	3,  // 28: neoline.v1.KubernetesResource.related_pods:type_name -> neoline.v1.KubernetesResourceSummary
-	3,  // 29: neoline.v1.ListResourcesResponse.resources:type_name -> neoline.v1.KubernetesResourceSummary
-	21, // 30: neoline.v1.GetResourceResponse.resource:type_name -> neoline.v1.KubernetesResource
-	49, // 31: neoline.v1.KubernetesEvent.first_timestamp:type_name -> google.protobuf.Timestamp
-	49, // 32: neoline.v1.KubernetesEvent.last_timestamp:type_name -> google.protobuf.Timestamp
-	26, // 33: neoline.v1.ListResourceEventsResponse.events:type_name -> neoline.v1.KubernetesEvent
-	21, // 34: neoline.v1.KubernetesWriteOutcome.object:type_name -> neoline.v1.KubernetesResource
-	34, // 35: neoline.v1.KubernetesWriteOutcome.rollout:type_name -> neoline.v1.KubernetesRolloutStatus
-	36, // 36: neoline.v1.UpdateWorkloadImageRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
-	33, // 37: neoline.v1.UpdateWorkloadImageResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
-	35, // 38: neoline.v1.UpdateWorkloadImageResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
-	36, // 39: neoline.v1.ScaleWorkloadRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
-	33, // 40: neoline.v1.ScaleWorkloadResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
-	35, // 41: neoline.v1.ScaleWorkloadResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
-	36, // 42: neoline.v1.RestartWorkloadRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
-	33, // 43: neoline.v1.RestartWorkloadResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
-	35, // 44: neoline.v1.RestartWorkloadResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
-	12, // 45: neoline.v1.KubernetesIngressRoute.rules:type_name -> neoline.v1.KubernetesIngressRule
-	13, // 46: neoline.v1.KubernetesIngressRoute.tls:type_name -> neoline.v1.KubernetesIngressTLS
-	36, // 47: neoline.v1.UpdateIngressRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
-	43, // 48: neoline.v1.UpdateIngressRequest.route:type_name -> neoline.v1.KubernetesIngressRoute
-	33, // 49: neoline.v1.UpdateIngressResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
-	35, // 50: neoline.v1.UpdateIngressResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
-	1,  // 51: neoline.v1.KubernetesService.ListClusters:input_type -> neoline.v1.ListClustersRequest
-	22, // 52: neoline.v1.KubernetesService.ListResources:input_type -> neoline.v1.ListResourcesRequest
-	24, // 53: neoline.v1.KubernetesService.GetResource:input_type -> neoline.v1.GetResourceRequest
-	27, // 54: neoline.v1.KubernetesService.ListResourceEvents:input_type -> neoline.v1.ListResourceEventsRequest
-	29, // 55: neoline.v1.KubernetesService.GetPodLogs:input_type -> neoline.v1.GetPodLogsRequest
-	37, // 56: neoline.v1.KubernetesService.UpdateWorkloadImage:input_type -> neoline.v1.UpdateWorkloadImageRequest
-	39, // 57: neoline.v1.KubernetesService.ScaleWorkload:input_type -> neoline.v1.ScaleWorkloadRequest
-	41, // 58: neoline.v1.KubernetesService.RestartWorkload:input_type -> neoline.v1.RestartWorkloadRequest
-	44, // 59: neoline.v1.KubernetesService.UpdateIngress:input_type -> neoline.v1.UpdateIngressRequest
-	31, // 60: neoline.v1.KubernetesService.ExecPod:input_type -> neoline.v1.ExecPodRequest
-	2,  // 61: neoline.v1.KubernetesService.ListClusters:output_type -> neoline.v1.ListClustersResponse
-	23, // 62: neoline.v1.KubernetesService.ListResources:output_type -> neoline.v1.ListResourcesResponse
-	25, // 63: neoline.v1.KubernetesService.GetResource:output_type -> neoline.v1.GetResourceResponse
-	28, // 64: neoline.v1.KubernetesService.ListResourceEvents:output_type -> neoline.v1.ListResourceEventsResponse
-	30, // 65: neoline.v1.KubernetesService.GetPodLogs:output_type -> neoline.v1.GetPodLogsResponse
-	38, // 66: neoline.v1.KubernetesService.UpdateWorkloadImage:output_type -> neoline.v1.UpdateWorkloadImageResponse
-	40, // 67: neoline.v1.KubernetesService.ScaleWorkload:output_type -> neoline.v1.ScaleWorkloadResponse
-	42, // 68: neoline.v1.KubernetesService.RestartWorkload:output_type -> neoline.v1.RestartWorkloadResponse
-	45, // 69: neoline.v1.KubernetesService.UpdateIngress:output_type -> neoline.v1.UpdateIngressResponse
-	32, // 70: neoline.v1.KubernetesService.ExecPod:output_type -> neoline.v1.ExecPodResponse
-	61, // [61:71] is the sub-list for method output_type
-	51, // [51:61] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	51, // [51:51] is the sub-list for extension extendee
-	0,  // [0:51] is the sub-list for field type_name
+	7,  // 4: neoline.v1.KubernetesWorkloadDetail.conditions:type_name -> neoline.v1.KubernetesCondition
+	8,  // 5: neoline.v1.KubernetesWorkloadDetail.volume_claims:type_name -> neoline.v1.KubernetesVolumeClaim
+	9,  // 6: neoline.v1.KubernetesVolumeClaim.mounts:type_name -> neoline.v1.KubernetesVolumeMount
+	7,  // 7: neoline.v1.KubernetesPersistentVolumeClaimDetail.conditions:type_name -> neoline.v1.KubernetesCondition
+	4,  // 8: neoline.v1.KubernetesPodDetail.containers:type_name -> neoline.v1.KubernetesContainer
+	4,  // 9: neoline.v1.KubernetesPodDetail.init_containers:type_name -> neoline.v1.KubernetesContainer
+	5,  // 10: neoline.v1.KubernetesPodDetail.conditions:type_name -> neoline.v1.KubernetesPodCondition
+	8,  // 11: neoline.v1.KubernetesPodDetail.volume_claims:type_name -> neoline.v1.KubernetesVolumeClaim
+	12, // 12: neoline.v1.KubernetesServiceDetail.ports:type_name -> neoline.v1.KubernetesServicePort
+	51, // 13: neoline.v1.KubernetesServiceDetail.selector:type_name -> neoline.v1.KubernetesServiceDetail.SelectorEntry
+	14, // 14: neoline.v1.KubernetesIngressPath.backend:type_name -> neoline.v1.KubernetesIngressBackend
+	15, // 15: neoline.v1.KubernetesIngressRule.paths:type_name -> neoline.v1.KubernetesIngressPath
+	16, // 16: neoline.v1.KubernetesIngressDetail.rules:type_name -> neoline.v1.KubernetesIngressRule
+	17, // 17: neoline.v1.KubernetesIngressDetail.tls:type_name -> neoline.v1.KubernetesIngressTLS
+	19, // 18: neoline.v1.KubernetesNodeDetail.conditions:type_name -> neoline.v1.KubernetesNodeCondition
+	20, // 19: neoline.v1.KubernetesNodeDetail.addresses:type_name -> neoline.v1.KubernetesNodeAddress
+	53, // 20: neoline.v1.KubernetesJobDetail.start_time:type_name -> google.protobuf.Timestamp
+	53, // 21: neoline.v1.KubernetesJobDetail.completion_time:type_name -> google.protobuf.Timestamp
+	53, // 22: neoline.v1.KubernetesCronJobDetail.last_schedule_time:type_name -> google.protobuf.Timestamp
+	3,  // 23: neoline.v1.KubernetesResource.summary:type_name -> neoline.v1.KubernetesResourceSummary
+	52, // 24: neoline.v1.KubernetesResource.annotations:type_name -> neoline.v1.KubernetesResource.AnnotationsEntry
+	6,  // 25: neoline.v1.KubernetesResource.workload:type_name -> neoline.v1.KubernetesWorkloadDetail
+	11, // 26: neoline.v1.KubernetesResource.pod:type_name -> neoline.v1.KubernetesPodDetail
+	13, // 27: neoline.v1.KubernetesResource.service:type_name -> neoline.v1.KubernetesServiceDetail
+	18, // 28: neoline.v1.KubernetesResource.ingress:type_name -> neoline.v1.KubernetesIngressDetail
+	21, // 29: neoline.v1.KubernetesResource.node:type_name -> neoline.v1.KubernetesNodeDetail
+	22, // 30: neoline.v1.KubernetesResource.namespace_info:type_name -> neoline.v1.KubernetesNamespaceDetail
+	23, // 31: neoline.v1.KubernetesResource.job:type_name -> neoline.v1.KubernetesJobDetail
+	24, // 32: neoline.v1.KubernetesResource.cron_job:type_name -> neoline.v1.KubernetesCronJobDetail
+	3,  // 33: neoline.v1.KubernetesResource.related_pods:type_name -> neoline.v1.KubernetesResourceSummary
+	10, // 34: neoline.v1.KubernetesResource.persistent_volume_claim:type_name -> neoline.v1.KubernetesPersistentVolumeClaimDetail
+	3,  // 35: neoline.v1.ListResourcesResponse.resources:type_name -> neoline.v1.KubernetesResourceSummary
+	25, // 36: neoline.v1.GetResourceResponse.resource:type_name -> neoline.v1.KubernetesResource
+	53, // 37: neoline.v1.KubernetesEvent.first_timestamp:type_name -> google.protobuf.Timestamp
+	53, // 38: neoline.v1.KubernetesEvent.last_timestamp:type_name -> google.protobuf.Timestamp
+	30, // 39: neoline.v1.ListResourceEventsResponse.events:type_name -> neoline.v1.KubernetesEvent
+	25, // 40: neoline.v1.KubernetesWriteOutcome.object:type_name -> neoline.v1.KubernetesResource
+	38, // 41: neoline.v1.KubernetesWriteOutcome.rollout:type_name -> neoline.v1.KubernetesRolloutStatus
+	40, // 42: neoline.v1.UpdateWorkloadImageRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
+	37, // 43: neoline.v1.UpdateWorkloadImageResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
+	39, // 44: neoline.v1.UpdateWorkloadImageResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
+	40, // 45: neoline.v1.ScaleWorkloadRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
+	37, // 46: neoline.v1.ScaleWorkloadResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
+	39, // 47: neoline.v1.ScaleWorkloadResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
+	40, // 48: neoline.v1.RestartWorkloadRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
+	37, // 49: neoline.v1.RestartWorkloadResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
+	39, // 50: neoline.v1.RestartWorkloadResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
+	16, // 51: neoline.v1.KubernetesIngressRoute.rules:type_name -> neoline.v1.KubernetesIngressRule
+	17, // 52: neoline.v1.KubernetesIngressRoute.tls:type_name -> neoline.v1.KubernetesIngressTLS
+	40, // 53: neoline.v1.UpdateIngressRequest.target:type_name -> neoline.v1.KubernetesWriteRequestBase
+	47, // 54: neoline.v1.UpdateIngressRequest.route:type_name -> neoline.v1.KubernetesIngressRoute
+	37, // 55: neoline.v1.UpdateIngressResponse.outcome:type_name -> neoline.v1.KubernetesWriteOutcome
+	39, // 56: neoline.v1.UpdateIngressResponse.changes:type_name -> neoline.v1.KubernetesFieldChange
+	1,  // 57: neoline.v1.KubernetesService.ListClusters:input_type -> neoline.v1.ListClustersRequest
+	26, // 58: neoline.v1.KubernetesService.ListResources:input_type -> neoline.v1.ListResourcesRequest
+	28, // 59: neoline.v1.KubernetesService.GetResource:input_type -> neoline.v1.GetResourceRequest
+	31, // 60: neoline.v1.KubernetesService.ListResourceEvents:input_type -> neoline.v1.ListResourceEventsRequest
+	33, // 61: neoline.v1.KubernetesService.GetPodLogs:input_type -> neoline.v1.GetPodLogsRequest
+	41, // 62: neoline.v1.KubernetesService.UpdateWorkloadImage:input_type -> neoline.v1.UpdateWorkloadImageRequest
+	43, // 63: neoline.v1.KubernetesService.ScaleWorkload:input_type -> neoline.v1.ScaleWorkloadRequest
+	45, // 64: neoline.v1.KubernetesService.RestartWorkload:input_type -> neoline.v1.RestartWorkloadRequest
+	48, // 65: neoline.v1.KubernetesService.UpdateIngress:input_type -> neoline.v1.UpdateIngressRequest
+	35, // 66: neoline.v1.KubernetesService.ExecPod:input_type -> neoline.v1.ExecPodRequest
+	2,  // 67: neoline.v1.KubernetesService.ListClusters:output_type -> neoline.v1.ListClustersResponse
+	27, // 68: neoline.v1.KubernetesService.ListResources:output_type -> neoline.v1.ListResourcesResponse
+	29, // 69: neoline.v1.KubernetesService.GetResource:output_type -> neoline.v1.GetResourceResponse
+	32, // 70: neoline.v1.KubernetesService.ListResourceEvents:output_type -> neoline.v1.ListResourceEventsResponse
+	34, // 71: neoline.v1.KubernetesService.GetPodLogs:output_type -> neoline.v1.GetPodLogsResponse
+	42, // 72: neoline.v1.KubernetesService.UpdateWorkloadImage:output_type -> neoline.v1.UpdateWorkloadImageResponse
+	44, // 73: neoline.v1.KubernetesService.ScaleWorkload:output_type -> neoline.v1.ScaleWorkloadResponse
+	46, // 74: neoline.v1.KubernetesService.RestartWorkload:output_type -> neoline.v1.RestartWorkloadResponse
+	49, // 75: neoline.v1.KubernetesService.UpdateIngress:output_type -> neoline.v1.UpdateIngressResponse
+	36, // 76: neoline.v1.KubernetesService.ExecPod:output_type -> neoline.v1.ExecPodResponse
+	67, // [67:77] is the sub-list for method output_type
+	57, // [57:67] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_neoline_v1_kubernetes_proto_init() }
@@ -4007,7 +4443,7 @@ func file_neoline_v1_kubernetes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_neoline_v1_kubernetes_proto_rawDesc), len(file_neoline_v1_kubernetes_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   49,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

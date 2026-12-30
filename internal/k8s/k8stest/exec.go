@@ -1,5 +1,5 @@
-// Package k8stest serves the pods/exec half of the Kubernetes API, so tests in
-// several packages can drive the real client-go exec path against a fake cluster.
+// Package k8stest holds the parts of a fake Kubernetes API that several packages'
+// tests share, so they drive the real client-go path.
 package k8stest
 
 import (

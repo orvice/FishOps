@@ -391,6 +391,7 @@ func TestE2EMCPTokenCannotManageClusters(t *testing.T) {
 		restartWorkloadToolName:     true,
 		updateIngressToolName:       true,
 		execPodToolName:             true,
+		getServiceEndpointsToolName: true,
 	}
 	for _, tool := range listed.Tools {
 		if !strings.HasPrefix(tool.Name, "k8s_") {

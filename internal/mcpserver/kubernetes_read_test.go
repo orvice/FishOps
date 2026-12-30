@@ -23,7 +23,7 @@ func (e *k8sEnv) readToken(t *testing.T) string {
 	return plaintext
 }
 
-// TestMCPK8sListResourcesIsolatesClusters walks all ten kinds and proves each list
+// TestMCPK8sListResourcesIsolatesClusters walks every kind and proves each list
 // tool call reaches the selected cluster.
 func TestMCPK8sListResourcesIsolatesClusters(t *testing.T) {
 	t.Setenv("MCP_AUTH_TOKEN", "")
