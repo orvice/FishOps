@@ -20,7 +20,7 @@ import {
   kubernetesQueryKeys,
   listClusters,
 } from "@/lib/kubernetes-api"
-import { canWriteKubernetes } from "@/lib/kubernetes-write"
+import { canExecKubernetes, canWriteKubernetes } from "@/lib/kubernetes-write"
 import { formatTime } from "@/lib/format"
 import type {
   KubernetesContainer,
@@ -31,6 +31,7 @@ import type {
 import { KubernetesClusterBar } from "@/components/kubernetes-cluster-bar"
 import { KubernetesEvents } from "@/components/kubernetes-events"
 import { KubernetesIngressMutations } from "@/components/kubernetes-ingress-mutations"
+import { KubernetesPodExec } from "@/components/kubernetes-pod-exec"
 import { KubernetesPodLogViewer } from "@/components/kubernetes-pod-logs"
 import { KubernetesStatusBadge } from "@/components/kubernetes-status-badge"
 import { KubernetesWorkloadMutations } from "@/components/kubernetes-workload-mutations"
@@ -232,10 +233,14 @@ function WorkloadPanel({
 
 function PodPanel({
   clusterId,
+  clusterName,
   resource,
+  canExec,
 }: {
   clusterId: string
+  clusterName: string
   resource: KubernetesResource
+  canExec: boolean
 }) {
   const pod = resource.pod
   if (!pod) return null
@@ -319,6 +324,19 @@ function PodPanel({
           podName={resource.summary.name}
           containers={pod.containers}
           initContainers={pod.init_containers}
+        />
+      ) : null}
+
+      {canExec && resource.summary.namespace ? (
+        // Keyed like the log viewer, so one pod's output is never shown under
+        // another pod's name.
+        <KubernetesPodExec
+          key={`exec/${clusterId}/${resource.summary.namespace}/${resource.summary.name}`}
+          clusterId={clusterId}
+          clusterName={clusterName}
+          namespace={resource.summary.namespace}
+          podName={resource.summary.name}
+          containers={[...pod.containers, ...pod.init_containers]}
         />
       ) : null}
     </div>
@@ -831,7 +849,12 @@ export function KubernetesDetailPage() {
                 </>
               ) : null}
               {kind === "Pod" ? (
-                <PodPanel clusterId={clusterId} resource={resource} />
+                <PodPanel
+                  clusterId={clusterId}
+                  clusterName={clusterName}
+                  resource={resource}
+                  canExec={canExecKubernetes(user?.role)}
+                />
               ) : null}
               {kind === "Service" ? <ServicePanel resource={resource} /> : null}
               {kind === "Ingress" ? <IngressPanel resource={resource} /> : null}

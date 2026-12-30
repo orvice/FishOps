@@ -62,7 +62,7 @@ func TestK8sAccessUpdateWithNoClustersUnsetsTheField(t *testing.T) {
 // TestValidK8sPermissionIsAClosedSet proves an empty or unknown value can never be
 // persisted, so a missing field cannot look like a deliberate grant.
 func TestValidK8sPermissionIsAClosedSet(t *testing.T) {
-	for _, value := range []string{"none", "read", "write"} {
+	for _, value := range []string{"none", "read", "write", "exec"} {
 		if !validMcpTokenK8sPermission(value) {
 			t.Errorf("%q must be accepted", value)
 		}

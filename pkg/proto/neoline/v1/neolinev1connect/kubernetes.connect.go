@@ -60,6 +60,9 @@ const (
 	// KubernetesServiceUpdateIngressProcedure is the fully-qualified name of the KubernetesService's
 	// UpdateIngress RPC.
 	KubernetesServiceUpdateIngressProcedure = "/neoline.v1.KubernetesService/UpdateIngress"
+	// KubernetesServiceExecPodProcedure is the fully-qualified name of the KubernetesService's ExecPod
+	// RPC.
+	KubernetesServiceExecPodProcedure = "/neoline.v1.KubernetesService/ExecPod"
 )
 
 // KubernetesServiceClient is a client for the neoline.v1.KubernetesService service.
@@ -73,6 +76,9 @@ type KubernetesServiceClient interface {
 	ScaleWorkload(context.Context, *connect.Request[v1.ScaleWorkloadRequest]) (*connect.Response[v1.ScaleWorkloadResponse], error)
 	RestartWorkload(context.Context, *connect.Request[v1.RestartWorkloadRequest]) (*connect.Response[v1.RestartWorkloadResponse], error)
 	UpdateIngress(context.Context, *connect.Request[v1.UpdateIngressRequest]) (*connect.Response[v1.UpdateIngressResponse], error)
+	// ExecPod runs one non-interactive command in a container. It requires the
+	// "exec" permission, which only the admin console role holds.
+	ExecPod(context.Context, *connect.Request[v1.ExecPodRequest]) (*connect.Response[v1.ExecPodResponse], error)
 }
 
 // NewKubernetesServiceClient constructs a client for the neoline.v1.KubernetesService service. By
@@ -140,6 +146,12 @@ func NewKubernetesServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(kubernetesServiceMethods.ByName("UpdateIngress")),
 			connect.WithClientOptions(opts...),
 		),
+		execPod: connect.NewClient[v1.ExecPodRequest, v1.ExecPodResponse](
+			httpClient,
+			baseURL+KubernetesServiceExecPodProcedure,
+			connect.WithSchema(kubernetesServiceMethods.ByName("ExecPod")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -154,6 +166,7 @@ type kubernetesServiceClient struct {
 	scaleWorkload       *connect.Client[v1.ScaleWorkloadRequest, v1.ScaleWorkloadResponse]
 	restartWorkload     *connect.Client[v1.RestartWorkloadRequest, v1.RestartWorkloadResponse]
 	updateIngress       *connect.Client[v1.UpdateIngressRequest, v1.UpdateIngressResponse]
+	execPod             *connect.Client[v1.ExecPodRequest, v1.ExecPodResponse]
 }
 
 // ListClusters calls neoline.v1.KubernetesService.ListClusters.
@@ -201,6 +214,11 @@ func (c *kubernetesServiceClient) UpdateIngress(ctx context.Context, req *connec
 	return c.updateIngress.CallUnary(ctx, req)
 }
 
+// ExecPod calls neoline.v1.KubernetesService.ExecPod.
+func (c *kubernetesServiceClient) ExecPod(ctx context.Context, req *connect.Request[v1.ExecPodRequest]) (*connect.Response[v1.ExecPodResponse], error) {
+	return c.execPod.CallUnary(ctx, req)
+}
+
 // KubernetesServiceHandler is an implementation of the neoline.v1.KubernetesService service.
 type KubernetesServiceHandler interface {
 	ListClusters(context.Context, *connect.Request[v1.ListClustersRequest]) (*connect.Response[v1.ListClustersResponse], error)
@@ -212,6 +230,9 @@ type KubernetesServiceHandler interface {
 	ScaleWorkload(context.Context, *connect.Request[v1.ScaleWorkloadRequest]) (*connect.Response[v1.ScaleWorkloadResponse], error)
 	RestartWorkload(context.Context, *connect.Request[v1.RestartWorkloadRequest]) (*connect.Response[v1.RestartWorkloadResponse], error)
 	UpdateIngress(context.Context, *connect.Request[v1.UpdateIngressRequest]) (*connect.Response[v1.UpdateIngressResponse], error)
+	// ExecPod runs one non-interactive command in a container. It requires the
+	// "exec" permission, which only the admin console role holds.
+	ExecPod(context.Context, *connect.Request[v1.ExecPodRequest]) (*connect.Response[v1.ExecPodResponse], error)
 }
 
 // NewKubernetesServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -275,6 +296,12 @@ func NewKubernetesServiceHandler(svc KubernetesServiceHandler, opts ...connect.H
 		connect.WithSchema(kubernetesServiceMethods.ByName("UpdateIngress")),
 		connect.WithHandlerOptions(opts...),
 	)
+	kubernetesServiceExecPodHandler := connect.NewUnaryHandler(
+		KubernetesServiceExecPodProcedure,
+		svc.ExecPod,
+		connect.WithSchema(kubernetesServiceMethods.ByName("ExecPod")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/neoline.v1.KubernetesService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case KubernetesServiceListClustersProcedure:
@@ -295,6 +322,8 @@ func NewKubernetesServiceHandler(svc KubernetesServiceHandler, opts ...connect.H
 			kubernetesServiceRestartWorkloadHandler.ServeHTTP(w, r)
 		case KubernetesServiceUpdateIngressProcedure:
 			kubernetesServiceUpdateIngressHandler.ServeHTTP(w, r)
+		case KubernetesServiceExecPodProcedure:
+			kubernetesServiceExecPodHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -338,4 +367,8 @@ func (UnimplementedKubernetesServiceHandler) RestartWorkload(context.Context, *c
 
 func (UnimplementedKubernetesServiceHandler) UpdateIngress(context.Context, *connect.Request[v1.UpdateIngressRequest]) (*connect.Response[v1.UpdateIngressResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("neoline.v1.KubernetesService.UpdateIngress is not implemented"))
+}
+
+func (UnimplementedKubernetesServiceHandler) ExecPod(context.Context, *connect.Request[v1.ExecPodRequest]) (*connect.Response[v1.ExecPodResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("neoline.v1.KubernetesService.ExecPod is not implemented"))
 }

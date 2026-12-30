@@ -35,6 +35,7 @@ import type {
   KubernetesIngressDetail,
   KubernetesIngressRoute,
   KubernetesKind,
+  KubernetesPodExecResult,
   KubernetesPodLogs,
   KubernetesResource,
   KubernetesResourceSummary,
@@ -400,6 +401,30 @@ export async function getPodLogs(input: {
       truncated: res.truncated,
       byte_size: Number(res.byteSize),
       line_count: res.lineCount,
+    }
+  })
+}
+
+// execPod runs one command in a container. command is an argument vector: the server
+// does not pass it through a shell.
+export async function execPod(input: {
+  clusterId: string
+  namespace: string
+  podName: string
+  container: string
+  command: string[]
+  timeoutSeconds: number
+}): Promise<KubernetesPodExecResult> {
+  return call(async () => {
+    const res = await kubernetesClient.execPod(input)
+    return {
+      container: res.container,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      stdout_truncated: res.stdoutTruncated,
+      stderr_truncated: res.stderrTruncated,
+      exit_code: res.exitCode,
+      duration_ms: Number(res.durationMs),
     }
   })
 }

@@ -47,8 +47,9 @@ export type McpToken = Message<"neoline.v1.McpToken"> & {
   lastUsedAt?: Timestamp | undefined;
 
   /**
-   * k8s_permission is the token's Kubernetes access level: "none", "read" or
-   * "write". Tokens issued before this field existed report "none".
+   * k8s_permission is the token's Kubernetes access level: "none", "read",
+   * "write" or "exec". Each level includes the ones before it. Tokens issued
+   * before this field existed report "none".
    *
    * @generated from field: string k8s_permission = 6;
    */
@@ -200,7 +201,7 @@ export type UpdateMcpTokenK8sAccessRequest = Message<"neoline.v1.UpdateMcpTokenK
   tokenId: string;
 
   /**
-   * k8s_permission must be "none", "read" or "write".
+   * k8s_permission must be "none", "read", "write" or "exec".
    *
    * @generated from field: string k8s_permission = 2;
    */

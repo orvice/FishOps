@@ -73,6 +73,7 @@ const actionLabels: Record<string, string> = {
   scale_workload: "调整副本数",
   restart_workload: "滚动重启",
   update_ingress: "替换 Ingress 路由",
+  exec_pod: "容器内执行命令",
   // Cluster connection management. The names match internal/k8s/cluster_manager.go
   // exactly: a label keyed on a name the server never writes would render as a raw
   // action string and hide which operation an operator performed.
@@ -120,6 +121,9 @@ const k8sMetadataOrder = [
   "source",
   "result",
   "container",
+  "command",
+  "exit_code",
+  "duration_ms",
   "previous",
   "bytes",
   "truncated",
@@ -143,6 +147,9 @@ const k8sMetadataLabels: Record<string, string> = {
   source: "来源",
   result: "结果",
   container: "容器",
+  command: "命令",
+  exit_code: "退出码",
+  duration_ms: "耗时（毫秒）",
   previous: "上一次运行",
   bytes: "字节数",
   truncated: "是否截断",
@@ -171,7 +178,8 @@ function isKubernetesWriteAction(action: string): boolean {
     action === "update_workload_image" ||
     action === "scale_workload" ||
     action === "restart_workload" ||
-    action === "update_ingress"
+    action === "update_ingress" ||
+    action === "exec_pod"
   )
 }
 
@@ -467,6 +475,12 @@ function K8sAuditDetail({ log }: { log: AuditLog }) {
       {metadata["result"] === "rejected" ? (
         <p className="text-destructive text-xs">
           该操作被拒绝（未写入集群）。{log.error ? `原因：${log.error}` : ""}
+        </p>
+      ) : null}
+      {metadata["result"] === "unknown" ? (
+        <p className="text-destructive text-xs">
+          结果未知：命令可能已经执行，也可能仍在容器内运行。
+          {log.error ? `原因：${log.error}` : ""}
         </p>
       ) : null}
     </div>

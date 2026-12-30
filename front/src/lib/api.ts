@@ -795,7 +795,7 @@ function settingsFromProto(s?: PbSettings): Settings {
 // empty or unrecognised value is "none": a token written before the field existed
 // must never be treated as authorized.
 function permissionFromProto(raw: string): KubernetesPermissionValue {
-  return raw === "read" || raw === "write" ? raw : "none"
+  return raw === "read" || raw === "write" || raw === "exec" ? raw : "none"
 }
 
 function mcpTokenFromProto(t: McpTokenPb): McpToken {

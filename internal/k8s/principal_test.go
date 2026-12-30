@@ -8,8 +8,8 @@ import (
 	"github.com/orvice/FishOps/internal/store"
 )
 
-// TestPermissionLadder pins the ordering: write implies read, none implies
-// nothing, and an unknown value satisfies nothing.
+// TestPermissionLadder pins the ordering: exec implies write, write implies read,
+// none implies nothing, and an unknown value satisfies nothing.
 func TestPermissionLadder(t *testing.T) {
 	cases := []struct {
 		have Permission
@@ -25,6 +25,10 @@ func TestPermissionLadder(t *testing.T) {
 		{PermissionWrite, PermissionNone, true},
 		{PermissionWrite, PermissionRead, true},
 		{PermissionWrite, PermissionWrite, true},
+		{PermissionWrite, PermissionExec, false},
+		{PermissionExec, PermissionRead, true},
+		{PermissionExec, PermissionWrite, true},
+		{PermissionExec, PermissionExec, true},
 		{Permission("bogus"), PermissionRead, false},
 		{PermissionRead, Permission("bogus"), false},
 	}
@@ -76,7 +80,7 @@ func TestHistoricalMcpTokenDefaultsToNone(t *testing.T) {
 // unrelated roles get nothing.
 func TestConsoleRolePermissions(t *testing.T) {
 	cases := map[string]Permission{
-		store.RoleAdmin:                  PermissionWrite,
+		store.RoleAdmin:                  PermissionExec,
 		RoleK8sOperator:                  PermissionWrite,
 		RoleK8sViewer:                    PermissionRead,
 		store.RoleIPRotationViewer:       PermissionNone,
@@ -97,7 +101,7 @@ func TestConsoleRolePermissions(t *testing.T) {
 // nothing.
 func TestConsolePrincipalReachesEveryCluster(t *testing.T) {
 	admin := ConsolePrincipal(store.Session{UserID: "u1", Email: "a@example.com", Role: store.RoleAdmin})
-	if admin.Permission != PermissionWrite {
+	if admin.Permission != PermissionExec {
 		t.Errorf("admin permission = %q", admin.Permission)
 	}
 	if !admin.AllowsCluster("anything") {

@@ -74,7 +74,7 @@ export const kubernetesKinds: KubernetesKindMeta[] = [
     label: "Pod",
     namespaced: true,
     workload: false,
-    description: "最小调度单元；可查看容器日志",
+    description: "最小调度单元；可查看容器日志、执行命令",
   },
   {
     kind: "Service",

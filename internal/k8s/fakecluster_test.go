@@ -55,6 +55,9 @@ type fakeCluster struct {
 	status int
 	// writes records every applied update.
 	writes []writeRecord
+	// exec answers pods/exec requests; execs records them.
+	exec  http.HandlerFunc
+	execs []*http.Request
 }
 
 // newFakeCluster builds a cluster server and its kubeconfig-backed registry entry.
@@ -102,6 +105,17 @@ func (c *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(errorBodyForStatus(http.StatusInternalServerError)))
 		return
+	}
+
+	if strings.HasSuffix(r.URL.Path, "/exec") {
+		c.mu.Lock()
+		serve := c.exec
+		c.execs = append(c.execs, r)
+		c.mu.Unlock()
+		if serve != nil {
+			serve(w, r)
+			return
+		}
 	}
 
 	// A write.
@@ -287,6 +301,20 @@ func (c *fakeCluster) writesFor(path string) []writeRecord {
 		}
 	}
 	return out
+}
+
+// serveExec sets how the cluster answers exec requests.
+func (c *fakeCluster) serveExec(serve http.HandlerFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.exec = serve
+}
+
+// execRequests returns the exec requests the cluster received.
+func (c *fakeCluster) execRequests() []*http.Request {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]*http.Request(nil), c.execs...)
 }
 
 // conflictPath makes one path answer 409 regardless of the version.

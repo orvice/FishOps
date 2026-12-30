@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-// The three permission levels, with the effect each has stated in the label rather
+// The permission levels, with the effect each has stated in the label rather
 // than left to the reader. "none" is the default and is not a bug: a token that
 // was never explicitly authorized must not reach a cluster.
 const permissionOptions: Array<{
@@ -39,6 +39,11 @@ const permissionOptions: Array<{
     value: "write",
     label: "读写（write）",
     hint: "在只读之上增加改镜像、扩缩容、滚动重启与 Ingress 路由替换。",
+  },
+  {
+    value: "exec",
+    label: "读写 + 执行命令（exec）",
+    hint: "在读写之上增加在容器内执行任意命令。命令可以读到容器的环境变量和挂载的 Secret，只授予确实需要的 Token。",
   },
 ]
 
@@ -210,12 +215,18 @@ export function KubernetesTokenAccessBadges({
       <Badge
         variant="outline"
         className={
-          permission === "write"
-            ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+          permission === "exec"
+            ? "bg-red-500/10 text-red-700 dark:text-red-400"
+            : permission === "write"
+              ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+              : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
         }
       >
-        {permission === "write" ? "读写" : "只读"}
+        {permission === "exec"
+          ? "读写 + 执行命令"
+          : permission === "write"
+            ? "读写"
+            : "只读"}
       </Badge>
       {clusters.length === 0 ? (
         <span className="text-muted-foreground text-xs">无集群</span>

@@ -319,12 +319,23 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 
 要点：
 
-- 权限是**有序阶梯** `none` < `read` < `write`，`write` 隐含 `read`。
-- 控制台角色映射：`admin` 与 `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色为 `none`。`KubernetesService` 例外于「admin 独占」规则，改由该阶梯判定。
-- MCP Token 的 `k8s_permission`（`none`/`read`/`write`）与 `allowed_clusters` 从**存储的 Token 记录**在认证时解析，**不从请求参数解析**。
+- 权限是**有序阶梯** `none` < `read` < `write` < `exec`，高级别包含低级别。`exec` 单独成级，因为容器内的命令能读到环境变量和挂载的 Secret。
+- 控制台角色映射：`admin` 为 `exec`，`k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色为 `none`。`KubernetesService` 例外于「admin 独占」规则，改由该阶梯判定。
+- MCP Token 的 `k8s_permission`（`none`/`read`/`write`/`exec`）与 `allowed_clusters` 从**存储的 Token 记录**在认证时解析，**不从请求参数解析**。
 - fail-closed 默认：历史 Token（字段缺失）、静态 `MCP_AUTH_TOKEN`、匿名本地开发路径一律 `none`。
 - `allowed_clusters` 为空表示**没有**集群，**不是**通配；`*` 表示全部启用集群，必须显式授予。
 - 权限与集群列表是**两个独立维度**：`none` 即使配了 `*` 也拒绝。
+
+## KubernetesPodExec
+
+**KubernetesPodExec** 是在一个运行中的容器内执行的**一条非交互命令**，结果是 stdout、stderr 与退出码。它不是终端：没有 stdin、TTY 和会话。
+
+要点：
+
+- 非零退出码是**结果**，不是错误。
+- 命令是参数数组，不经过 shell。
+- 超时或断线只表示**不再等待**，命令可能仍在容器内运行；此时审计 `result` 为 `unknown`，不自动重试。
+- 决策见 [ADR-0012](./docs/adr/0012-kubernetes-pod-exec.md)。
 
 ## KubernetesWriteOutcome
 
@@ -382,3 +393,4 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - [ADR-0009：IP 轮换自动化的解耦消费、授权与审批分离、发前重查与 MCP 零绕过](./docs/adr/0009-ip-rotation-automation-policy.md)
 - [ADR-0010：Kubernetes 集群连接改由 Web 控制台管理并存于 MongoDB](./docs/adr/0010-kubernetes-clusters-console-mongodb.md)
 - [ADR-0011：CloudSigma 换 IP 逐步落库，恢复开机优先于变更](./docs/adr/0011-cloudsigma-change-step-by-step.md)
+- [ADR-0012：容器内执行命令使用独立的 exec 权限](./docs/adr/0012-kubernetes-pod-exec.md)

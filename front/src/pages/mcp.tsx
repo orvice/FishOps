@@ -149,6 +149,14 @@ const k8sWriteTools: ToolEntry[] = [
   },
 ]
 
+const k8sExecTools: ToolEntry[] = [
+  {
+    name: "k8s_exec_pod",
+    description:
+      "在运行中的容器内执行一条非交互命令，返回 stdout、stderr 与 exit code。command 是参数数组，不经过 shell；超时默认 30 秒、上限 50 秒。",
+  },
+]
+
 function CodeBlock({ code, language = "" }: { code: string; language?: string }) {
   const [copied, setCopied] = useState(false)
 
@@ -339,6 +347,12 @@ export function McpPage() {
                   {k8sWriteTools.length}
                 </Badge>
               </TabsTrigger>
+              <TabsTrigger value="k8s-exec">
+                K8s 执行{" "}
+                <Badge variant="secondary" className="ml-1.5">
+                  {k8sExecTools.length}
+                </Badge>
+              </TabsTrigger>
             </TabsList>
             <TabsContent value="read">
               <ToolList tools={readTools} />
@@ -376,12 +390,23 @@ export function McpPage() {
             <TabsContent value="k8s-write">
               <ToolList tools={k8sWriteTools} />
               <p className="text-muted-foreground mt-3 text-xs">
-                写工具要求 <code className="bg-muted rounded px-1">k8s_permission = write</code> 且目标集群在{" "}
+                写工具要求 <code className="bg-muted rounded px-1">k8s_permission</code> 至少为{" "}
+                <code className="bg-muted rounded px-1">write</code> 且目标集群在{" "}
                 <code className="bg-muted rounded px-1">allowed_clusters</code> 内。全部写操作<strong>必填</strong>{" "}
                 <code className="bg-muted rounded px-1">resource_version</code>：版本过期时返回{" "}
                 <code className="bg-muted rounded px-1">Aborted</code>（并发冲突）并附当前版本，<strong>不会</strong>静默覆盖或自动重试。
                 单次调用即完成校验、提交、回读与审计；响应区分「API 已受理」与「回读到的当前状态」，
                 <code className="bg-muted rounded px-1">traffic_verified</code> 恒为 false，流量需操作者自行验证。
+              </p>
+            </TabsContent>
+            <TabsContent value="k8s-exec">
+              <ToolList tools={k8sExecTools} />
+              <p className="text-muted-foreground mt-3 text-xs">
+                要求 <code className="bg-muted rounded px-1">k8s_permission = exec</code>，已有的{" "}
+                <code className="bg-muted rounded px-1">write</code> Token 不会自动获得；集群凭据还需要{" "}
+                <code className="bg-muted rounded px-1">pods/exec</code> 的{" "}
+                <code className="bg-muted rounded px-1">create</code> 权限。命令会写入审计日志（截断至 500 字符），请勿在命令中携带密钥。
+                超时或断线后命令可能仍在容器内运行，重复执行前请先确认。
               </p>
             </TabsContent>
           </Tabs>

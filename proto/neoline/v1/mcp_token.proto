@@ -14,8 +14,9 @@ message McpToken {
   string prefix = 3;
   google.protobuf.Timestamp created_at = 4;
   google.protobuf.Timestamp last_used_at = 5;
-  // k8s_permission is the token's Kubernetes access level: "none", "read" or
-  // "write". Tokens issued before this field existed report "none".
+  // k8s_permission is the token's Kubernetes access level: "none", "read",
+  // "write" or "exec". Each level includes the ones before it. Tokens issued
+  // before this field existed report "none".
   string k8s_permission = 6;
   // allowed_clusters is the explicit Kubernetes cluster allowlist. Empty means
   // no clusters; it is never a wildcard. The value "*" means every enabled
@@ -55,7 +56,7 @@ message DeleteMcpTokenResponse {}
 // cluster list.
 message UpdateMcpTokenK8sAccessRequest {
   string token_id = 1;
-  // k8s_permission must be "none", "read" or "write".
+  // k8s_permission must be "none", "read", "write" or "exec".
   string k8s_permission = 2;
   // allowed_clusters replaces the allowlist. Empty clears it.
   repeated string allowed_clusters = 3;

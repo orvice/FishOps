@@ -7,7 +7,7 @@ import (
 )
 
 // Permission is the Kubernetes access level a principal holds. It is an ordered
-// ladder — none < read < write — so a single comparison answers "may this
+// ladder — none < read < write < exec — so a single comparison answers "may this
 // principal do that?" for both the console and MCP.
 //
 // The values are the persisted MCP token values, so a stored token's field needs
@@ -25,32 +25,38 @@ const (
 	PermissionRead Permission = "read"
 	// PermissionWrite allows the temporary mutations layered on top of read.
 	PermissionWrite Permission = "write"
+	// PermissionExec allows running commands inside a container. It is a level of
+	// its own because a command can read the container's environment and mounted
+	// Secrets, which write deliberately cannot.
+	PermissionExec Permission = "exec"
 )
 
-// rank orders the ladder so write implies read.
+// rank orders the ladder so each level implies the ones below it.
 func (p Permission) rank() int {
 	switch p {
 	case PermissionRead:
 		return 1
 	case PermissionWrite:
 		return 2
+	case PermissionExec:
+		return 3
 	default:
 		return 0
 	}
 }
 
-// Valid reports whether p is one of the three known values.
+// Valid reports whether p is one of the known values.
 func (p Permission) Valid() bool {
 	switch p {
-	case PermissionNone, PermissionRead, PermissionWrite:
+	case PermissionNone, PermissionRead, PermissionWrite, PermissionExec:
 		return true
 	default:
 		return false
 	}
 }
 
-// Allows reports whether p satisfies want. none satisfies nothing; write
-// satisfies read and write.
+// Allows reports whether p satisfies want. none satisfies nothing; any other level
+// satisfies itself and the levels below it.
 func (p Permission) Allows(want Permission) bool {
 	if !p.Valid() || !want.Valid() {
 		return false
@@ -87,11 +93,12 @@ func McpTokenPermission(stored string) Permission {
 }
 
 // Console role names introduced for Kubernetes access. admin keeps its existing
-// meaning and implicitly holds write on every cluster.
+// meaning and implicitly holds exec, the highest level, on every cluster.
 const (
 	// RoleK8sViewer may read every enabled cluster.
 	RoleK8sViewer = "k8s_viewer"
-	// RoleK8sOperator may read and temporarily mutate every enabled cluster.
+	// RoleK8sOperator may read and temporarily mutate every enabled cluster. It
+	// may not run commands in containers.
 	RoleK8sOperator = "k8s_operator"
 )
 
@@ -101,7 +108,9 @@ const (
 // roles work.
 func ConsoleRolePermission(role string) Permission {
 	switch role {
-	case store.RoleAdmin, RoleK8sOperator:
+	case store.RoleAdmin:
+		return PermissionExec
+	case RoleK8sOperator:
 		return PermissionWrite
 	case RoleK8sViewer:
 		return PermissionRead
@@ -241,7 +250,7 @@ func (p Principal) Authorize(clusterID string, want Permission) error {
 // deleting a cluster is an infrastructure change that decides which clusters exist
 // at all. It is therefore gated on the console admin role, which is a strictly
 // smaller set than k8s_operator, and no MCP token can ever hold it — an MCP caller
-// has Source SourceMCP, and the token's permission ladder tops out at write.
+// has Source SourceMCP, and no level of the token's permission ladder grants it.
 //
 // The check is duplicated here rather than relying only on the Connect
 // interceptor's requiresAdmin arm, because the domain manager is also reachable
