@@ -1,7 +1,7 @@
 // Client for the admin-only ObjectStorageService: browsing Wasabi buckets. Nothing
 // here can change an object.
 import { createClient } from "@connectrpc/connect"
-import { timestampDate } from "@bufbuild/protobuf/wkt"
+import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt"
 import type { Timestamp } from "@bufbuild/protobuf/wkt"
 
 import { call, transport } from "@/lib/api"
@@ -15,7 +15,7 @@ import {
 
 const client = createClient(ObjectStorageService, transport)
 
-export interface StorageBucket {
+export interface ObjectStorageBucket {
   id: string
   name: string
   region: string
@@ -24,9 +24,11 @@ export interface StorageBucket {
   root_prefix: string
   access_key_id: string
   credentials_verified_at?: string
+  /** Also the version: the server refuses an update based on an older one. */
+  updated_at?: string
 }
 
-export interface StorageBucketInput {
+export interface ObjectStorageBucketInput {
   name: string
   region: string
   bucket: string
@@ -102,7 +104,7 @@ function iso(ts?: Timestamp): string | undefined {
   return ts ? timestampDate(ts).toISOString() : undefined
 }
 
-function bucketFromProto(b: PbBucket): StorageBucket {
+function bucketFromProto(b: PbBucket): ObjectStorageBucket {
   return {
     id: b.id,
     name: b.name,
@@ -111,10 +113,11 @@ function bucketFromProto(b: PbBucket): StorageBucket {
     root_prefix: b.rootPrefix,
     access_key_id: b.accessKeyId,
     credentials_verified_at: iso(b.credentialsVerifiedAt),
+    updated_at: iso(b.updatedAt),
   }
 }
 
-function bucketInit(input: StorageBucketInput) {
+function bucketInit(input: ObjectStorageBucketInput) {
   return {
     name: input.name,
     region: input.region,
@@ -148,12 +151,12 @@ function previewFromProto(
 
 export const objectStorageApi = {
   listBuckets: () =>
-    call<StorageBucket[]>(async () => {
+    call<ObjectStorageBucket[]>(async () => {
       const res = await client.listObjectStorageBuckets({ pageSize: 200 })
       return res.buckets.map(bucketFromProto)
     }),
 
-  createBucket: (input: StorageBucketInput) =>
+  createBucket: (input: ObjectStorageBucketInput) =>
     call<void>(async () => {
       await client.createObjectStorageBucket({
         bucket: bucketInit(input),
@@ -161,11 +164,19 @@ export const objectStorageApi = {
       })
     }),
 
-  updateBucket: (id: string, input: StorageBucketInput) =>
+  updateBucket: (
+    current: ObjectStorageBucket,
+    input: ObjectStorageBucketInput
+  ) =>
     call<void>(async () => {
       await client.updateObjectStorageBucket({
-        objectStorageBucketId: id,
-        bucket: bucketInit(input),
+        objectStorageBucketId: current.id,
+        bucket: {
+          ...bucketInit(input),
+          updatedAt: current.updated_at
+            ? timestampFromDate(new Date(current.updated_at))
+            : undefined,
+        },
         secretAccessKey: input.secret_access_key,
       })
     }),

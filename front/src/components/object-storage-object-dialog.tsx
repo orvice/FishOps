@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Download } from "lucide-react"
 import { toast } from "sonner"
 
-import { ApiError } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
 import { formatBytes, formatTime } from "@/lib/format"
 import {
   objectStorageApi,
@@ -29,10 +29,6 @@ const readOnce = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const
-
-function errorText(err: unknown): string {
-  return err instanceof ApiError ? err.message : "加载失败"
-}
 
 export function ObjectStorageObjectDialog({
   bucketId,
@@ -79,7 +75,7 @@ function ObjectDetails({
       link.rel = "noreferrer"
       link.click()
     },
-    onError: (err) => toast.error(errorText(err)),
+    onError: (err) => toast.error(errorMessage(err)),
   })
 
   return (
@@ -97,7 +93,7 @@ function ObjectDetails({
         <Skeleton className="h-48 w-full" />
       ) : detailsQuery.isError ? (
         <p role="alert" className="text-destructive text-sm">
-          {errorText(detailsQuery.error)}
+          {errorMessage(detailsQuery.error)}
         </p>
       ) : details ? (
         <div className="flex min-w-0 flex-col gap-4">
@@ -170,7 +166,7 @@ function ImagePreview({
   if (urlQuery.isError || failed) {
     return (
       <p role="alert" className="text-destructive text-sm">
-        {failed ? "图片无法显示，可下载后查看。" : errorText(urlQuery.error)}
+        {failed ? "图片无法显示，可下载后查看。" : errorMessage(urlQuery.error)}
       </p>
     )
   }
@@ -220,7 +216,7 @@ function TextPreview({
   if (textQuery.isError) {
     return (
       <p role="alert" className="text-destructive text-sm">
-        {errorText(textQuery.error)}
+        {errorMessage(textQuery.error)}
       </p>
     )
   }
@@ -237,7 +233,7 @@ function TextPreview({
     <div className="flex min-w-0 flex-col gap-2">
       {truncated ? (
         <p className="text-muted-foreground text-xs">
-          只显示前 256 KB，完整内容请下载。
+          只显示前 256 KiB，完整内容请下载。
         </p>
       ) : null}
       <pre

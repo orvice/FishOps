@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { File, Folder, RefreshCw, Search } from "lucide-react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 
-import { ApiError } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { formatBytes, formatTime } from "@/lib/format"
 import { objectStorageApi, objectStorageKeys } from "@/lib/object-storage-api"
@@ -145,7 +145,7 @@ export function ObjectStorageBrowserPage() {
             <p className="text-muted-foreground p-10 text-center text-sm">{message}</p>
           ) : loadError && !listing.data ? (
             <p role="alert" className="text-destructive p-8 text-center text-sm">
-              {loadError instanceof ApiError ? loadError.message : "加载失败"}
+              {errorMessage(loadError)}
             </p>
           ) : !listing.data ? (
             <TableSkeleton rows={6} columns={3} />
@@ -216,7 +216,7 @@ export function ObjectStorageBrowserPage() {
           </p>
           {listing.isFetchNextPageError ? (
             <p role="alert" className="text-destructive">
-              {listing.error instanceof ApiError ? listing.error.message : "加载失败"}
+              {errorMessage(listing.error)}
             </p>
           ) : null}
           {listing.hasNextPage ? (

@@ -216,13 +216,6 @@ export function eventTypeTone(type: string): KubernetesTone {
   return type.toLowerCase() === "warning" ? "warn" : "muted"
 }
 
-// formatBytes renders a byte count for the log header.
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
-}
-
 // ---- cluster connection presentation ----
 
 // authTypeMeta names each connection method. The label is what the list and the

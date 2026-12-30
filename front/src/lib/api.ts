@@ -172,6 +172,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The server's message for a failed call, or fallback for any other error. */
+export function errorMessage(err: unknown, fallback = "加载失败"): string {
+  return err instanceof ApiError ? err.message : fallback
+}
+
 // Connect transport. gRPC-Web is mounted under /api/grpc on the Go server; the dev
 // proxy and production nginx forward that prefix to the backend.
 const authInterceptor: Interceptor = (next) => async (req) => {
