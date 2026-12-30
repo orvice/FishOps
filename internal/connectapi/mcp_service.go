@@ -102,13 +102,13 @@ func normalizeK8sGrant(rawPermission string, rawClusters []string) (string, []st
 func normalizeK8sGrantRequired(rawPermission string, rawClusters []string) (string, []string, error) {
 	permission, err := k8s.ParsePermission(rawPermission)
 	if err != nil {
-		return "", nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`k8s_permission must be "none", "read" or "write"`))
+		return "", nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`k8s_permission must be "none", "read", "write" or "exec"`))
 	}
 	clusters := normalizeGrantClusters(rawClusters)
 	if permission != k8s.PermissionNone && len(clusters) == 0 {
 		// A permission with no cluster is inert, and an operator reading the token
 		// list would reasonably assume otherwise. Refuse rather than store it.
-		return "", nil, connect.NewError(connect.CodeInvalidArgument, errors.New("allowed_clusters must name at least one cluster when k8s_permission is read or write"))
+		return "", nil, connect.NewError(connect.CodeInvalidArgument, errors.New("allowed_clusters must name at least one cluster when k8s_permission is read, write or exec"))
 	}
 	return string(permission), clusters, nil
 }

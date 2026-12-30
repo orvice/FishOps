@@ -75,6 +75,8 @@ func toK8sConnectError(err error) error {
 		errors.Is(err, k8s.ErrPermissionInvalid),
 		errors.Is(err, k8s.ErrKindUnsupported),
 		errors.Is(err, k8s.ErrContainerNotFound),
+		errors.Is(err, k8s.ErrPodExecCommandRequired),
+		errors.Is(err, k8s.ErrPodExecTimeoutInvalid),
 		errors.Is(err, k8s.ErrWriteKindUnsupported),
 		errors.Is(err, k8s.ErrResourceVersionRequired),
 		errors.Is(err, k8s.ErrContainerNotInWorkload),
@@ -95,6 +97,13 @@ func toK8sConnectError(err error) error {
 		// container is waiting) and carries no credential, so it is more useful
 		// than a generic failure.
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, k8s.ErrPodExecContainerNotRunning),
+		errors.Is(err, k8s.ErrPodExecFailed):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, k8s.ErrPodExecTimeout):
+		return connect.NewError(connect.CodeDeadlineExceeded, err)
+	case errors.Is(err, k8s.ErrPodExecInterrupted):
+		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, k8s.ErrPermissionDenied),
 		errors.Is(err, k8s.ErrClusterUnknown),
 		errors.Is(err, k8s.ErrClusterDisabled):

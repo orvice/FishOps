@@ -25,6 +25,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/gin-gonic/gin"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"github.com/orvice/FishOps/internal/store"
 	pb "github.com/orvice/FishOps/pkg/proto/neoline/v1"
 	"github.com/orvice/FishOps/pkg/proto/neoline/v1/neolinev1connect"
@@ -95,7 +96,7 @@ func (s *consoleK8sStore) DeleteMcpToken(_ context.Context, id string) error {
 
 func (s *consoleK8sStore) UpdateMcpTokenK8sAccess(_ context.Context, id, permission string, clusters []string) (store.McpToken, error) {
 	switch permission {
-	case "none", "read", "write":
+	case "none", "read", "write", "exec":
 	default:
 		return store.McpToken{}, store.ErrMcpTokenK8sPermissionInvalid
 	}
@@ -284,12 +285,13 @@ func TestConsoleDeniedK8sCallIsAudited(t *testing.T) {
 }
 
 // TestConsoleK8sPermissionMapping pins the procedure-to-permission mapping,
-// including that an unknown method defaults to write rather than read.
+// including that an unknown method defaults to the highest level.
 func TestConsoleK8sPermissionMapping(t *testing.T) {
 	cases := map[string]k8s.Permission{
 		"/neoline.v1.KubernetesService/ListClusters": k8s.PermissionRead,
-		"/neoline.v1.KubernetesService/GetPod":       k8s.PermissionWrite,
-		"/neoline.v1.KubernetesService/":             k8s.PermissionWrite,
+		"/neoline.v1.KubernetesService/ExecPod":      k8s.PermissionExec,
+		"/neoline.v1.KubernetesService/GetPod":       k8s.PermissionExec,
+		"/neoline.v1.KubernetesService/":             k8s.PermissionExec,
 	}
 	for procedure, want := range cases {
 		got, ok := kubernetesPermission(procedure)
@@ -617,6 +619,10 @@ func newConsoleFakeServerNamed(t *testing.T, name string) *consoleFakeServer {
 
 		if r.Method == http.MethodPut {
 			s.handlePut(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/exec") {
+			k8stest.ServeWebSocket(w, r, k8stest.Outcome{Stdout: name + " says hi", ExitCode: 3})
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/log") && hasLog {

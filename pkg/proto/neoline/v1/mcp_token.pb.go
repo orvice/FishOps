@@ -31,8 +31,9 @@ type McpToken struct {
 	Prefix     string                 `protobuf:"bytes,3,opt,name=prefix,proto3" json:"prefix,omitempty"`
 	CreatedAt  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	LastUsedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
-	// k8s_permission is the token's Kubernetes access level: "none", "read" or
-	// "write". Tokens issued before this field existed report "none".
+	// k8s_permission is the token's Kubernetes access level: "none", "read",
+	// "write" or "exec". Each level includes the ones before it. Tokens issued
+	// before this field existed report "none".
 	K8SPermission string `protobuf:"bytes,6,opt,name=k8s_permission,json=k8sPermission,proto3" json:"k8s_permission,omitempty"`
 	// allowed_clusters is the explicit Kubernetes cluster allowlist. Empty means
 	// no clusters; it is never a wildcard. The value "*" means every enabled
@@ -403,7 +404,7 @@ func (*DeleteMcpTokenResponse) Descriptor() ([]byte, []int) {
 type UpdateMcpTokenK8SAccessRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	TokenId string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
-	// k8s_permission must be "none", "read" or "write".
+	// k8s_permission must be "none", "read", "write" or "exec".
 	K8SPermission string `protobuf:"bytes,2,opt,name=k8s_permission,json=k8sPermission,proto3" json:"k8s_permission,omitempty"`
 	// allowed_clusters replaces the allowlist. Empty clears it.
 	AllowedClusters []string `protobuf:"bytes,3,rep,name=allowed_clusters,json=allowedClusters,proto3" json:"allowed_clusters,omitempty"`

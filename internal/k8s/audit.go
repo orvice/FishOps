@@ -38,6 +38,8 @@ const (
 	// changed, so an operator can restore the previous state by hand.
 	MetadataBefore = "before"
 	MetadataAfter  = "after"
+	// MetadataCommand is the command an exec ran or tried to run.
+	MetadataCommand = "command"
 	// MetadataResult summarises the outcome beyond success/failure, e.g.
 	// "accepted" versus "observed".
 	MetadataResult = "result"

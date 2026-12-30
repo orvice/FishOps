@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"github.com/orvice/FishOps/internal/store"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -89,6 +90,10 @@ func newFakeK8sServerNamed(t *testing.T, name string) *fakeK8sServer {
 		if r.URL.Path == "/version" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"major":"1","minor":"31","gitVersion":"v1.31.0"}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/exec") {
+			k8stest.ServeWebSocket(w, r, k8stest.Outcome{Stdout: name + " says hi", ExitCode: 3})
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/log") && hasLog {

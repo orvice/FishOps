@@ -1304,7 +1304,7 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 - 公开接口：`GET /ping`、`AuthService.Login`、`SettingsService.GetSettings`、`StatusService.GetStatusOverview`。
 - 需鉴权的接口：除上述公开 Connect procedure 外的所有 Connect API，包括 server / monitor / monitor group / notify group / MCP token 的读写操作、审计日志查询、SSH 远程执行、`SettingsService.UpdateSettings`、`AuthService.GetCurrentUser` 和 `AuthService.Logout`。
 - 需 `admin` 角色的接口：在已登录的基础上，所有 mutating procedure（方法名以 `Create` / `Update` / `Delete` 开头）、`SshService`、`McpTokenService`、`DataService`、`AuditLogService`、`NotifyGroupService`、`GrafanaAlertService` 全部接口额外要求会话角色为 `admin`，否则返回 `permission_denied`。`AuthService`（登录、登出、查询当前用户）不受此限制。`GrafanaAlertService` 的四个方法虽然都是读操作，但按**服务**整体要求 admin，避免告警历史（含各服务器故障时间）对普通只读会话可见。
-- `KubernetesService` 例外于上述 admin 规则，改由 Kubernetes 权限阶梯判定：`admin` 与 `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色无权限。详见 [Kubernetes 多集群管理](./kubernetes-multi-cluster.md)。
+- `KubernetesService` 例外于上述 admin 规则，改由 Kubernetes 权限阶梯判定：`admin` 为 `exec`，`k8s_operator` 为 `write`，`k8s_viewer` 为 `read`，其他角色无权限。详见 [Kubernetes 多集群管理](./kubernetes-multi-cluster.md)。
 - `OperationHistoryService` 按来源判定：`admin` 可见全部来源，`ip_rotation_viewer` / `ip_rotation_configurator` / `ip_rotation_operator` 只可见换 IP 记录，其他角色无权限。
 
 ## Kubernetes 多集群管理
@@ -1320,15 +1320,16 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 - **安全边界**：禁止任何服务端本地文件路径与环境变量名；kubeconfig 扫描**整个文档**（不只选中 context），拒绝 `exec`、`auth-provider`、`tokenFile`、本地 CA/证书/私钥路径、`proxy-url` 与 impersonation；`api_server` 仅 http/https 且禁 userinfo/query/fragment。
 - 凭据**只写不回显**：编辑时留空 = 保留原凭据，填写 = 轮换；轮换或 TLS/端点变更的在线探测失败**不覆写**旧凭据、旧端点与内存 `Clientset`。
 - `insecure_skip_tls_verify` 在请求中为 proto3 `optional bool`（presence）：未传或传与已存值相同的值 = 不改变连接、不触发探测；传不同值才视为 TLS 变更并探测。这使「失联集群仅改名/启停」不会被一次注定失败的探测挡住。`api_server` 同样可更新，但需通过 URL 形状校验与在线探测。
-- 控制台与 MCP 共享权限阶梯 `none` < `read` < `write` 与集群白名单。`McpToken` 新增 `k8s_permission` 与 `allowed_clusters`；历史 Token、静态 `MCP_AUTH_TOKEN` 与匿名本地开发路径默认 `none`。
-- **权限矩阵区分两个服务**：`KubernetesClusterService`（集群连接 CRUD/启停/测试连接/context 解析）**严格 `admin` 独占**，`k8s_operator` / `k8s_viewer` 与 MCP Token 均无权；`KubernetesService`（集群资源读写）由权限阶梯判定，`admin` / `k8s_operator` 为 `write`，`k8s_viewer` 为 `read`。MCP **不暴露**任何集群连接或凭据管理工具。
+- 控制台与 MCP 共享权限阶梯 `none` < `read` < `write` < `exec` 与集群白名单。`McpToken` 新增 `k8s_permission` 与 `allowed_clusters`；历史 Token、静态 `MCP_AUTH_TOKEN` 与匿名本地开发路径默认 `none`。
+- **权限矩阵区分两个服务**：`KubernetesClusterService`（集群连接 CRUD/启停/测试连接/context 解析）**严格 `admin` 独占**，`k8s_operator` / `k8s_viewer` 与 MCP Token 均无权；`KubernetesService`（集群资源读写）由权限阶梯判定，`admin` 为 `exec`，`k8s_operator` 为 `write`，`k8s_viewer` 为 `read`。MCP **不暴露**任何集群连接或凭据管理工具。
 - `KubernetesService.ListClusters` 与 MCP 工具 `k8s_list_clusters` 返回按调用者过滤的脱敏集群摘要；被拒绝的调用同样写入审计。
-- 九个 `k8s_*` 工具在 Kubernetes 域服务已接线时**默认挂载**（含启动时 0 集群的部署）：0 集群时 `k8s_list_clusters` 返回空列表，其余工具 fail-closed。仅在能力完全未接线时不注册。
+- 十个 `k8s_*` 工具在 Kubernetes 域服务已接线时**默认挂载**（含启动时 0 集群的部署）：0 集群时 `k8s_list_clusters` 返回空列表，其余工具 fail-closed。仅在能力完全未接线时不注册。
 - 审计复用 `audit_logs`，为 K8s 操作写入 `cluster_id` / `namespace` / `resource_kind` / `resource_name` / `operation` / `permission` / `source` 等规范化元数据；集群管理操作写 `resource_type=kubernetes_cluster` 并附 `auth_type` / `enabled` / `credential_rotated` / 脱敏 `server_host`，每次调用**恰好一行**。
 - 10 类资源的只读列表与详情（`Namespace`、`Node`、`Deployment`、`StatefulSet`、`DaemonSet`、`Job`、`CronJob`、`Pod`、`Service`、`Ingress`），Workload 详情可直接下钻到其所属 Pod；`Secret` 与 `ConfigMap` 不在可读类型内。
 - 按 involved object 匹配的关联 Kubernetes Events；集群级资源（如 Node）跨命名空间查询。
 - Pod 指定容器的当前与上一次运行日志：`tail_lines` 默认 200 / 上限 2000，内容上限 1 MiB 且在读取时生效，截断时返回 `truncated` 标记；容器不存在或没有上一次运行时给出明确错误。
 - 详情响应中的注解经允许列表过滤，配置材料类 key 一律丢弃；Ingress 的 TLS 只暴露 Secret 引用名，不读取 Secret 内容。
+- 容器内执行命令：在运行中的容器内执行一条非交互命令，返回 stdout、stderr 与退出码。入口为 `KubernetesService.ExecPod`、MCP 工具 `k8s_exec_pod` 与控制台 Pod 详情页，要求独立的 `exec` 权限（控制台仅 `admin`；已有的 `write` Token 不会自动获得），集群凭据还需要 `pods/exec` 的 `create`。命令是参数数组，不经过 shell；超时默认 30 秒、上限 50 秒；stdout 与 stderr 各上限 1 MiB。超时或断线后命令可能仍在容器内运行，审计结果记为 `unknown`。命令写入审计日志（截断至 500 字符）。
 - 临时修改：Deployment/StatefulSet/DaemonSet 改容器镜像与滚动重启，Deployment/StatefulSet 扩缩容（DaemonSet 明确拒绝），现有 Ingress 替换 `rules` 与 `tls` 引用并保留 `ingressClassName`、注解、标签等无关字段。
 - 所有写操作必填 `resource_version`；版本过期或 K8s 返回 `409` 时返回明确冲突（附当前版本），不自动重试、不静默覆盖。
 - 写响应显式区分 **API 受理**（`accepted` + 新版本 + `generation`）与 **立即回读的当前状态**（Workload rollout/副本进度、Ingress 实际保存路由），`traffic_verified` 恒为 false 并附说明。
@@ -1340,8 +1341,8 @@ AuthService.Logout          # 需鉴权，吊销当前 token
 - 提交后分两层展示「API 已受理」与「回读的当前状态」：Workload 显示副本进度与 `rollout_status` 并在未收敛时每 4 秒回读，Ingress 显示已保存路由；均提示流量需操作者自行验证（`traffic_verified` 恒为 false）。
 - 并发冲突（`Aborted` → 409，或本地拒绝过期版本的 400 文案）明确提示「资源已被其他操作修改」，只提供「重新加载最新状态」，**不提供重试**，杜绝静默覆盖。
 - 审计页可展开 K8s `metadata`（集群/namespace/资源/操作/权限/来源/结果），写操作并排展示 before/after 供手动恢复，`rejected` 明确标注未写入；不提供一键自动回滚。
-- MCP 页列出全部 9 个 `k8s_*` 工具（5 只读 + 4 写入）及单次调用语义，并在 Token 列表与生成/编辑弹窗中管理 `k8s_permission`（`none`/`read`/`write`）与 `allowed_clusters`；授予权限时必须显式选集群，空列表不是通配。
-- 最小权限 RBAC：文档给出只读与可写两套 `ClusterRole` / `Role` / `ServiceAccount` 示例，覆盖 10 类只读 + 指定 Workload/Ingress 写权限，**不含任何 Secret 读取权限**。
+- MCP 页列出全部 10 个 `k8s_*` 工具（5 只读 + 4 写入 + 1 执行）及单次调用语义，并在 Token 列表与生成/编辑弹窗中管理 `k8s_permission`（`none`/`read`/`write`/`exec`）与 `allowed_clusters`；授予权限时必须显式选集群，空列表不是通配。
+- 最小权限 RBAC：文档给出只读与可写两套 `ClusterRole` / `Role` / `ServiceAccount` 示例，覆盖 10 类只读 + 指定 Workload/Ingress 写权限，以及可选的 `pods/exec` 角色，**不含任何 Secret 读取权限**。
 - 跨集群回归：`air` / `tiger` 同名 namespace 与同名资源下的列表/详情/Events/日志/写入/审计/手动恢复均断言互不串集群（含双向 Ingress 写隔离），并做全功能凭据扫描；文档附「验收要求 → 测试」追踪矩阵与测试文件清单，两者由 Go 测试守卫不会腐化。
 - 操作者验收：文档提供 `air` 只读/写入/Ingress/并发冲突/审计恢复、`air`+`tiger` 同名隔离、凭据边界与 MCP 入口共 8 组手动验收步骤。
 

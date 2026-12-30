@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"github.com/orvice/FishOps/internal/store"
 )
 
@@ -704,6 +705,12 @@ func TestAuditRowCountPerOperation(t *testing.T) {
 				Kind: string(KindDeployment), ResourceVersion: version,
 			}); err != nil {
 				t.Fatalf("restart: %v", err)
+			}
+		}},
+		{"exec_pod", func(t *testing.T, svc *Service) {
+			f.air.serveExec(overWebSocket(k8stest.Outcome{Stdout: "ok"}))
+			if _, err := svc.ExecPod(ctx, execPrincipal(), execInput("id")); err != nil {
+				t.Fatalf("exec: %v", err)
 			}
 		}},
 		{"update_ingress", func(t *testing.T, svc *Service) {

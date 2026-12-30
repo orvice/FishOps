@@ -83,7 +83,7 @@ var ErrMcpTokenK8sPermissionInvalid = errors.New("invalid kubernetes permission 
 // so a missing field can never look like a deliberate grant.
 func validMcpTokenK8sPermission(value string) bool {
 	switch value {
-	case "none", "read", "write":
+	case "none", "read", "write", "exec":
 		return true
 	default:
 		return false
@@ -95,7 +95,7 @@ func validMcpTokenK8sPermission(value string) bool {
 // stale cluster list, or vice versa, would leave the token in a state an operator
 // did not intend.
 //
-// permission must be one of none/read/write. clusters is trimmed and
+// permission must be one of none/read/write/exec. clusters is trimmed and
 // de-duplicated; an empty list is stored as "no clusters", never as a wildcard.
 func (s *MongoStore) UpdateMcpTokenK8sAccess(ctx context.Context, id, permission string, clusters []string) (McpToken, error) {
 	permission = strings.ToLower(strings.TrimSpace(permission))

@@ -327,6 +327,37 @@ message GetPodLogsResponse {
   int32 line_count = 7;
 }
 
+message ExecPodRequest {
+  string cluster_id = 1;
+  string namespace = 2;
+  string pod_name = 3;
+  // container may be empty when the pod has exactly one container. It must be
+  // running.
+  string container = 4;
+  // command is the argument vector, e.g. ["sh", "-c", "ls /tmp"]. It is not passed
+  // through a shell, so pipes and globs need an explicit one. The audit log
+  // records it, truncated to 500 characters.
+  repeated string command = 5;
+  // timeout_seconds defaults to 30 and must not exceed 50. A command that hits it
+  // is reported as deadline_exceeded and may still be running: Kubernetes has no
+  // way to stop a process an exec started.
+  uint32 timeout_seconds = 6;
+}
+
+// ExecPodResponse is the result of a command that ran to completion. A non-zero
+// exit_code is a result, not an RPC error.
+message ExecPodResponse {
+  string pod_name = 1;
+  string container = 2;
+  // stdout and stderr are each truncated to 1 MiB. Bytes that are not valid UTF-8
+  // are replaced with U+FFFD.
+  string stdout = 3;
+  string stderr = 4;
+  bool stdout_truncated = 5;
+  bool stderr_truncated = 6;
+  int32 exit_code = 7;
+  int64 duration_ms = 8;
+}
 
 // KubernetesWriteOutcome separates what the API server accepted from what the
 // object looks like right now. They are different questions: a Deployment update
@@ -467,4 +498,7 @@ service KubernetesService {
   rpc ScaleWorkload(ScaleWorkloadRequest) returns (ScaleWorkloadResponse) {}
   rpc RestartWorkload(RestartWorkloadRequest) returns (RestartWorkloadResponse) {}
   rpc UpdateIngress(UpdateIngressRequest) returns (UpdateIngressResponse) {}
+  // ExecPod runs one non-interactive command in a container. It requires the
+  // "exec" permission, which only the admin console role holds.
+  rpc ExecPod(ExecPodRequest) returns (ExecPodResponse) {}
 }

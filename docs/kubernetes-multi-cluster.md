@@ -10,14 +10,15 @@
 - Connect API `KubernetesClusterService`（admin 独占）：集群连接的列表/详情、创建、更新（留空保留凭据 / 轮换 / 切换认证方式 / 更新 `api_server` / TLS 变更）、删除、测试连接与 kubeconfig context 解析；任何**真正改变连接**的变更在保存前强制在线探测并写入 `last_verified_at`，失败不覆写旧配置。哪些变更触发探测见「更新语义」一节。
 - Web 控制台 `/kubernetes/clusters` 集群连接管理 UI（admin 独占）：三 Tab 新增/编辑表单、kubeconfig 文件上传与粘贴 + Context 下拉、表单内与列表「测试连接」、启停开关、带安全说明的删除确认；编辑时凭据留空即保留、永不回显旧凭据。
 - 每集群独立的 Kubernetes `Clientset`，凭据不跨集群复用，不回退宿主机 `~/.kube/config`。
-- 控制台与 MCP 共享的 `Principal` / `Authorizer`（`k8s:read` / `k8s:write` + 集群白名单）。
-- `McpToken` 扩展 `k8s_permission`（`none` / `read` / `write`）与 `allowed_clusters`。
+- 控制台与 MCP 共享的 `Principal` / `Authorizer`（权限级别 + 集群白名单）。
+- `McpToken` 扩展 `k8s_permission`（`none` / `read` / `write` / `exec`）与 `allowed_clusters`。
 - `DataService` 配置导出/导入严格不含集群连接与凭据；导入端对 `kubernetes_clusters` 顶层键按 `DisallowUnknownFields` 拒绝。
 - Connect API `KubernetesService.ListClusters`。
-- MCP 的九个 `k8s_*` 工具（`k8s_list_clusters` + 4 个只读 + 4 个写）：只要 Kubernetes 域服务已接线就默认挂载，包括启动时 0 个集群的部署；0 集群时 `k8s_list_clusters` 返回空列表，其余工具 fail-closed。MCP **不暴露**任何集群连接/凭据管理工具。
+- MCP 的十个 `k8s_*` 工具（`k8s_list_clusters` + 4 个只读 + 4 个写 + 1 个执行）：只要 Kubernetes 域服务已接线就默认挂载，包括启动时 0 个集群的部署；0 集群时 `k8s_list_clusters` 返回空列表，其余工具 fail-closed。MCP **不暴露**任何集群连接/凭据管理工具。
 - K8s 领域操作的统一审计元数据。
 - 10 类资源的列表与详情、Workload→Pod 关联、关联 Events、Pod 当前/上次容器日志（T2）。
 - Deployment/StatefulSet/DaemonSet 的改镜像、扩缩容（DaemonSet 除外）与滚动重启；现有 Ingress 的路由与 TLS 引用替换；`resource_version` 乐观并发校验、提交后回读与手动恢复闭环（T3）。
+- 在运行中的容器内执行一条非交互命令，返回 stdout、stderr 与退出码；需要独立的 `exec` 权限，控制台仅 `admin` 可用（见「容器内执行命令」一节）。
 - 管理控制台 `/kubernetes` 只读集群浏览器：集群切换防串上下文、10 类资源列表与详情、Workload→Pod 下钻、关联 Events、Pod 容器当前/上一次日志查看器（T4）。
 - 管理控制台受控写交互：Workload 改镜像/扩缩容/滚动重启与现有 Ingress 路由编辑，全部经过「目标 + 字段差异」确认弹窗；提交后区分 API 受理与回读状态，并发冲突提供重新加载路径；审计页展开 K8s 前后值，MCP 页列出全部 K8s 工具并管理 Token 的 `k8s_permission` / `allowed_clusters`（T5）。
 
@@ -210,18 +211,18 @@
 
 ## 权限模型
 
-控制台与 MCP 共用一套权限阶梯：`none` < `read` < `write`，`write` 隐含 `read`。
+控制台与 MCP 共用一套权限阶梯：`none` < `read` < `write` < `exec`，高级别包含低级别。`exec` 单独成级，因为容器内的命令可以读到环境变量和挂载的 Secret，而 `write` 不能（见 [ADR-0012](./adr/0012-kubernetes-pod-exec.md)）。
 
 ### 控制台角色
 
 | 角色 | Kubernetes 权限 | 可访问集群 |
 | --- | --- | --- |
-| `admin` | `write` | 全部已启用集群 |
+| `admin` | `exec` | 全部已启用集群 |
 | `k8s_operator` | `write` | 全部已启用集群 |
 | `k8s_viewer` | `read` | 全部已启用集群 |
 | 其他角色 | `none` | 无 |
 
-`KubernetesService` 的权限由该阶梯判定，不套用 admin 规则：`k8s_viewer` / `k8s_operator` 是刻意的非 admin 角色。未识别的方法默认要求 `write`，使新增写方法默认安全。
+`KubernetesService` 的权限由该阶梯判定，不套用 admin 规则：`k8s_viewer` / `k8s_operator` 是刻意的非 admin 角色。未识别的方法默认要求最高级别 `exec`，因此新增方法在显式登记之前只有 `admin` 能调用。
 
 ### MCP Token
 
@@ -229,7 +230,7 @@
 
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
-| `k8s_permission` | `none` / `read` / `write` | Kubernetes 访问级别 |
+| `k8s_permission` | `none` / `read` / `write` / `exec` | Kubernetes 访问级别；已有的 `write` Token 不会自动获得 `exec` |
 | `allowed_clusters` | 集群 id 列表，或 `*` | 显式白名单；空列表表示**无集群**，不是全部 |
 
 fail-closed 默认值：
@@ -244,7 +245,7 @@ fail-closed 默认值：
 
 - `McpTokenService.CreateMcpToken` 支持在创建时一并授予 `k8s_permission` 与 `allowed_clusters`；省略 `k8s_permission` 即保持 `none`。
 - `McpTokenService.UpdateMcpTokenK8SAccess` 一次性替换权限与白名单，避免权限指向过期集群列表。
-- `read` / `write` 必须至少指定一个集群，否则拒绝：无集群的权限是空授权，写在 Token 列表里会误导操作者。
+- `read` / `write` / `exec` 必须至少指定一个集群，否则拒绝：无集群的权限是空授权，写在 Token 列表里会误导操作者。
 - `McpTokenService` 仍为 admin 专用，因此 `k8s_viewer` 无法给自己扩容。
 
 ## 入口
@@ -257,14 +258,14 @@ fail-closed 默认值：
 
 ### MCP
 
-九个 `k8s_*` 工具（`k8s_list_clusters` + 4 个只读 + 4 个写）在 Kubernetes 域服务已接线时**始终注册**，包括启动时一个集群都没有的部署。集群由管理员在运行期从 Web 控制台创建，若按「是否有集群」门控注册，刚添加的集群会对所有已连接的 MCP 客户端不可见，直到服务重启。
+十个 `k8s_*` 工具（`k8s_list_clusters` + 4 个只读 + 4 个写 + 1 个执行）在 Kubernetes 域服务已接线时**始终注册**，包括启动时一个集群都没有的部署。集群由管理员在运行期从 Web 控制台创建，若按「是否有集群」门控注册，刚添加的集群会对所有已连接的 MCP 客户端不可见，直到服务重启。
 
-未接线（`WithKubernetes(nil)`）时九个工具全部不注册——「能力缺失」仍然是诚实的缺失，不会伪装成权限问题。
+未接线（`WithKubernetes(nil)`）时十个工具全部不注册——「能力缺失」仍然是诚实的缺失，不会伪装成权限问题。
 
 0 集群时的行为是可控的，而不是报错：
 
 - `k8s_list_clusters` 返回空列表 `[]`（已授权 Token）。
-- 四个只读与四个写工具对任何 `cluster_id` 都 fail-closed 返回固定的 `permission denied` 句，因此空部署也不会成为集群存在性的探针。
+- 其余九个工具对任何 `cluster_id` 都 fail-closed 返回固定的 `permission denied` 句，因此空部署也不会成为集群存在性的探针。
 
 **MCP 绝不暴露集群连接管理能力**：不存在创建/编辑/删除集群、启停、轮换凭据或测试连接的工具。`KubernetesClusterService` 是控制台 admin 独占的 Connect 服务，MCP Token 无法调用它（且平台层面 MCP Token 根本不是控制台会话），域层 `Principal.AuthorizeManagement()` 对 `Source==mcp` 一律拒绝，形成第二道结构性兜底。
 
@@ -508,11 +509,11 @@ Workload 详情额外返回 `related_pods`，用于从失败的 Workload 直接�
 
 `front/src/pages/audit-logs.tsx` 升级：
 
-- 识别 `resource_type = kubernetes_cluster`，动作标签覆盖 9 个 K8s 操作（`list_clusters` / `list_resources` / `get_resource` / `list_resource_events` / `get_pod_logs` / `update_workload_image` / `scale_workload` / `restart_workload` / `update_ingress`）。
-- 写操作行额外标注「写操作」徽标。
+- 识别 `resource_type = kubernetes_cluster`，动作标签覆盖 10 个 K8s 操作（`list_clusters` / `list_resources` / `get_resource` / `list_resource_events` / `get_pod_logs` / `update_workload_image` / `scale_workload` / `restart_workload` / `update_ingress` / `exec_pod`）。
+- 写操作与执行命令的行额外标注「写操作」徽标。
 - 资源列直接显示 `资源类型 · namespace/名称`，无需展开即可定位。
-- 可展开查看完整 K8s `metadata`：集群、namespace、资源、操作、调用时权限、来源（`api` / `mcp`）、结果，以及日志读取特有的 `container` / `previous` / `bytes` / `truncated`。
-- 写操作展开后以 before / after 并排展示修改前后值，供**手动恢复**；`result=rejected` 时标注「被拒绝（未写入集群）」并显示原因。
+- 可展开查看完整 K8s `metadata`：集群、namespace、资源、操作、调用时权限、来源（`api` / `mcp`）、结果，日志读取特有的 `container` / `previous` / `bytes` / `truncated`，以及执行命令特有的 `command` / `exit_code` / `duration_ms`。
+- 写操作展开后以 before / after 并排展示修改前后值，供**手动恢复**；`result=rejected` 时标注「被拒绝（未写入集群）」并显示原因；`result=unknown` 时说明命令可能已经执行。
 - 明确**不提供**一键自动回滚：Spec 要求操作者结合审计原值与当前状态手动恢复。
 
 筛选区提示 K8s 行的资源类型是 `kubernetes_cluster`，动作示例含 `update_ingress`。
@@ -521,7 +522,7 @@ Workload 详情额外返回 `related_pods`，用于从失败的 Workload 直接�
 
 `front/src/pages/mcp.tsx` 升级：
 
-- 工具列表新增「K8s 只读」（5 个）与「K8s 写入」（4 个）两个标签页，覆盖服务端注册的全部 9 个 `k8s_*` 工具。测试直接比对服务端源码中的工具名与页面列表，任何一侧新增都会失败。
+- 工具列表包含「K8s 只读」（5 个）、「K8s 写入」（4 个）与「K8s 执行」（1 个）三个标签页，覆盖服务端注册的全部 10 个 `k8s_*` 工具。测试直接比对服务端源码中的工具名与页面列表，任何一侧新增都会失败。
 - 说明每类工具**显式传 `cluster_id`**、命名空间级还必须传 `namespace`、集群级必须留空；写工具单次调用即完成校验、提交、回读与审计。
 - Token 列表新增「Kubernetes 权限」列，显示权限等级与集群白名单；`none` 显示为「无 K8s 权限」而不是错误态（它是安全的默认值）。
 - 生成 Token 时可同时授予 `k8s_permission` 与 `allowed_clusters`，默认 `none` + 空列表。
@@ -607,6 +608,46 @@ Ingress 的变更把整条路由渲染成可比较的字符串，例如 `host=ai
 
 审计中的值来自响应已经暴露的脱敏字段，因此审计行不可能比响应持有更多信息；凭据、kubeconfig 与 Secret 内容都不会出现。
 
+## 容器内执行命令
+
+在运行中的容器内执行一条非交互命令。入口为 Connect RPC `KubernetesService.ExecPod`、MCP 工具 `k8s_exec_pod`，以及控制台 Pod 详情页的「执行命令」面板。三者都要求 `exec` 权限；控制台只有 `admin` 具备，其他角色看不到面板。设计取舍见 [ADR-0012](./adr/0012-kubernetes-pod-exec.md)。
+
+| 参数 | 说明 |
+| --- | --- |
+| `cluster_id` / `namespace` / `pod_name` | 目标，必填 |
+| `container` | Pod 只有一个容器时可省略；容器必须正在运行 |
+| `command` | 参数数组，第一个元素是可执行文件。**不经过 shell**，需要管道、通配符或变量时传 `["sh","-c","..."]` |
+| `timeout_seconds` | 默认 30，上限 50，超出上限直接拒绝 |
+
+返回 `stdout`、`stderr`、`exit_code`、`duration_ms`，以及两个输出各自的截断标记。
+
+- **非零退出码是结果，不是错误**，RPC 与工具调用仍然成功。
+- stdout 与 stderr 各自最多保留 **1 MiB**，超出部分丢弃但命令继续执行，因此退出码仍然准确。非 UTF-8 字节替换为 `U+FFFD`。
+- 没有 stdin 和 TTY，每次执行互相独立，不保留工作目录或变量。
+
+### 超时与断线
+
+Kubernetes 没有终止 exec 进程的接口。**超时、断线或关闭页面之后，命令可能仍在容器内运行**，重复执行前请先确认。系统不会自动重试。
+
+需要限制命令本身的运行时间时，在命令里处理，例如 `["timeout","20","./job"]`（要求镜像自带 `timeout`）。
+
+### 错误
+
+| 情况 | Connect 错误码 | 审计 `result` |
+| --- | --- | --- |
+| 缺少命令、`timeout_seconds` 超限、容器不存在 | `invalid_argument` | `rejected` |
+| 没有 `exec` 权限，或集群不在白名单内 | `permission_denied` | `rejected` |
+| 容器未运行，或容器内没有该可执行文件 | `failed_precondition` | `rejected` |
+| 集群凭据没有 `pods/exec` 权限 | `failed_precondition` | `rejected` |
+| 命令超时 | `deadline_exceeded` | `unknown` |
+| 收到结果前连接中断 | `unavailable` | `unknown` |
+
+### 审计
+
+每次调用写入一行 `exec_pod`，被拒绝的调用也不例外，其中包含完整目标和命令。命令截断至 500 字符，**请勿在命令中携带密钥**。输出内容不写入审计。
+
+命令同时是 API Server 请求 URL 的一部分，集群自身的审计日志也可能记录它。
+
 ## 集群连接管理界面（admin）
 
 `/kubernetes/clusters` 是集群连接的唯一管理入口。它与 `/kubernetes` 资源浏览器严格分离：浏览器消费 `KubernetesService`（`admin` / `k8s_operator` / `k8s_viewer` 均可用），本页消费 `KubernetesClusterService`（**仅 `admin`**）。非 admin 直接访问会看到明确的「仅 admin 角色可以管理集群连接」说明，且页面**不会**发起请求——用一个 403 去解释一个本来就知道答案的问题只是多一次往返。
@@ -656,23 +697,25 @@ Kubernetes 操作复用既有 `audit_logs` 集合与 `SaveAuditLog`，写入规�
 | `source` | `api` 或 `mcp` |
 | `before` / `after` | 修改前后的脱敏字段值（T3 起使用） |
 | `result` | 补充结果语义（如 `accepted` / `observed`） |
-| `container` | 日志读取的目标容器名 |
+| `container` | 日志读取或执行命令的目标容器名 |
 | `previous` | 日志读取是否为上一次运行 |
 | `bytes` / `truncated` | 日志读取返回的字节数与是否被截断 |
 | `resource_uid` | 详情读取的对象 UID |
 | `related_pods` | Workload 详情解析到的关联 Pod 数量 |
 | `before` / `after` | 写操作的规范化前后值（`field=value` 形式） |
-| `result` | `accepted` 或 `rejected` |
+| `result` | `accepted` 或 `rejected`；执行命令超时或断线时为 `unknown` |
+| `command` | 执行的命令，截断至 500 字符 |
+| `exit_code` / `duration_ms` | 命令的退出码与耗时（毫秒） |
 
 `resource_type` 固定为 `kubernetes_cluster`，`resource_id` 为集群 id。被拒绝的调用同样记录：谁能看到哪些集群、谁尝试了被拒的操作，正是运维需要的证据。
 
 审计写入失败只记日志，不影响已完成的用户操作（`TestAuditSinkFailureDoesNotFailTheOperation` 固定这一行为：集群写入已经发生，把它报成失败会诱导操作者重试，从而写两次）。
 
-MCP 的 Kubernetes 工具**只**由领域服务写审计，不再叠加通用 MCP 审计包装，避免一次调用产生两行互相矛盾的记录（一行有集群与资源，一行只有工具名）。`TestAuditRowCountPerOperation` 对 9 个操作逐一断言「一次操作恰好一行」。
+MCP 的 Kubernetes 工具**只**由领域服务写审计，不再叠加通用 MCP 审计包装，避免一次调用产生两行互相矛盾的记录（一行有集群与资源，一行只有工具名）。`TestAuditRowCountPerOperation` 对 10 个操作逐一断言「一次操作恰好一行」。
 
 ## 最小权限 Kubernetes RBAC
 
-FishOps 只用两个 ServiceAccount 级别的凭据即可满足首版全部能力：一个只读、一个可写。两者都**不授予** Secret 读取权限——本功能没有任何路径读取 Secret 内容，Ingress 的 TLS 只保存引用名。
+FishOps 用一个只读或一个可写的 ServiceAccount 即可满足除执行命令之外的全部能力；执行命令需要额外绑定一个角色。它们都**不授予** Secret 读取权限——本功能没有任何路径读取 Secret 内容，Ingress 的 TLS 只保存引用名。
 
 ### 只读角色（10 类资源 + Events + Pod 日志）
 
@@ -772,6 +815,38 @@ subjects:
     namespace: fishops
 ```
 
+### 执行命令（可选）
+
+只在需要「容器内执行命令」时绑定。建议用 `Role` 限定到具体命名空间：能在一个命名空间内执行命令，就能读到其中 Pod 挂载的全部 Secret。
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: neoline-k8s-exec
+  namespace: prod
+rules:
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: neoline-k8s-exec
+  namespace: prod
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: neoline-k8s-exec
+subjects:
+  - kind: ServiceAccount
+    name: neoline-k8s-operator
+    namespace: fishops
+```
+
+`create` 足够使用。集群前面的代理不支持 SPDY 时再加上 `get`，使 WebSocket 连接可以直接建立。
+
 ### 收窄到指定命名空间
 
 上例是集群级授权。若只需管理个别命名空间，把命名空间级规则改为 `Role` + `RoleBinding`，仅保留 `namespaces`、`nodes` 与 `events`（集群级读取）为 `ClusterRole`：
@@ -822,8 +897,9 @@ subjects:
 | 权限 | 为什么不能给 |
 | --- | --- |
 | `secrets` 的任意动词 | 本功能不读 Secret；一旦授予，凭据边界就只剩代码正确性，而不是 RBAC 也拦不住 |
-| `pods/exec`、`pods/attach`、`pods/portforward` | 本功能只读日志，不需要进入容器 |
-| `create`、`delete` 于任何资源 | 首版只做「现有资源的临时修改」，不支持创建或删除 |
+| `pods/attach`、`pods/portforward` | 没有任何功能用到 |
+| 只读凭据上的 `pods/exec`（包括 `get`）或 `pods/*` | 部分集群上仅凭 `pods/exec` 的 `get` 就能执行命令（在 v1.34 上实测可以），它不是只读权限 |
+| `create`、`delete` 于其他资源 | 只做「现有资源的临时修改」，不支持创建或删除；`pods/exec` 的 `create` 是唯一例外 |
 | `*` 通配 verbs 或 resources | 会把上述两类一起放开 |
 
 ### 生成 ServiceAccount 的 kubeconfig
@@ -873,7 +949,7 @@ kubeconfig 指向不同集群——代码只能保证每个集群只使用自己
 
 ## MCP 工具清单与调用示例
 
-全部 9 个工具（5 只读 + 4 写入）都**显式要求 `cluster_id`**，命名空间级资源还要求 `namespace`；集群级资源（`Namespace`、`Node`）的 `namespace` 必须为空。没有「当前集群」这种隐式上下文。
+全部 10 个工具（5 只读 + 4 写入 + 1 执行）都**显式要求 `cluster_id`**，命名空间级资源还要求 `namespace`；集群级资源（`Namespace`、`Node`）的 `namespace` 必须为空。没有「当前集群」这种隐式上下文。
 
 ### 只读工具
 
@@ -897,6 +973,14 @@ kubeconfig 指向不同集群——代码只能保证每个集群只使用自己
 | `k8s_update_ingress` | `cluster_id`、`namespace`、`name`、`resource_version` | `rules`、`tls` |
 
 写工具**单次调用即完成**校验 → 提交 → 回读 → 审计，响应区分「API 已受理」与「回读的当前状态」，`traffic_verified` 恒为 `false`。
+
+### 执行工具
+
+| 工具 | 关键参数 |
+| --- | --- |
+| `k8s_exec_pod` | `cluster_id`、`namespace`、`pod_name`、`command`（字符串数组）、可选 `container`、`timeout_seconds` |
+
+要求 Token 的 `k8s_permission` 为 `exec`。行为见「容器内执行命令」一节。
 
 ### JSON-RPC 调用示例
 
@@ -984,6 +1068,22 @@ curl -sN https://fishops.example.com/api/mcp \
       },
       "kind":"Deployment",
       "container_name":"app","image":"ghcr.io/example/api:v2"
+    }}
+  }'
+```
+
+在容器内执行命令：
+
+```bash
+curl -sN https://fishops.example.com/api/mcp \
+  -H "Authorization: Bearer $MCP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{
+    "jsonrpc":"2.0","id":7,"method":"tools/call",
+    "params":{"name":"k8s_exec_pod","arguments":{
+      "cluster_id":"air","namespace":"prod","pod_name":"api-0",
+      "command":["sh","-c","df -h | head"]
     }}
   }'
 ```
@@ -1091,7 +1191,7 @@ curl -sN https://fishops.example.com/api/mcp \
 
 | 步骤 | 期望结果 |
 | --- | --- |
-| H1 MCP 页「工具列表」 | 可见「K8s 只读（5）」与「K8s 写入（4）」两个标签页，共 9 个工具 |
+| H1 MCP 页「工具列表」 | 可见「K8s 只读（5）」「K8s 写入（4）」「K8s 执行（1）」三个标签页，共 10 个工具 |
 | H2 用只读 Token 调写工具 | 明确拒绝；不触达集群 |
 | H3 用未授予集群的 Token 调 `k8s_list_clusters` | 返回空列表或拒绝（取决于 `k8s_permission`），不是通配 |
 | H4 用 `previous=true` 调 `k8s_get_pod_logs` 指向未重启容器 | 返回明确「没有上一次运行」的错误，不是空日志 |
@@ -1124,6 +1224,18 @@ curl -sN https://fishops.example.com/api/mcp \
 | I20 展开一条管理审计行 | 显示连接方式（中文）、启用状态、是否轮换凭据、脱敏 `server_host`；**无**任何凭据材料 |
 | I21 检查浏览器地址栏、开发者工具 Application → Local/Session Storage、Console | 无 kubeconfig、token、client key 或 CA 内容；编辑弹窗中凭据输入框为空（不显示掩码的旧值） |
 | H5 按上文 JSON-RPC 示例走一遍改镜像 | 单次调用完成提交与回读，审计写入 `source=mcp` |
+
+### J. 容器内执行命令验收
+
+| 步骤 | 期望结果 |
+| --- | --- |
+| J1 集群凭据没有 `pods/exec` 权限时，以 `admin` 执行 `id` | 提示集群拒绝了当前凭据的操作 |
+| J2 绑定上文的 `neoline-k8s-exec` 后再次执行 | 返回 stdout 与退出码 0 |
+| J3 通过 `sh -c` 执行 `echo out; echo err >&2; exit 3` | stdout、stderr 分开显示，退出码为 3 |
+| J4 选 10 秒超时，执行 `sleep 60` | 约 10 秒后提示超时且命令可能仍在运行；用 `ps` 能看到该进程 |
+| J5 以 `k8s_operator` 打开同一 Pod | 没有「执行命令」面板 |
+| J6 用 `k8s_permission=write` 的 Token 调 `k8s_exec_pod` | 权限拒绝 |
+| J7 在审计页展开以上各行 | 均有命令内容；J4 的结果为 `unknown`，J6 为 `rejected` |
 
 ## 验收追踪矩阵
 
@@ -1166,6 +1278,7 @@ curl -sN https://fishops.example.com/api/mcp \
 | 审计完整（操作者/来源/集群/ns/资源/操作/前后值/结果） | `TestWriteAuditCarriesTheCompleteTarget`、`TestAuditEntryCarriesIdentityAndTarget`、`TestDualClusterAuditRowsStayAttributed`、`TestAuditRowCountPerOperation`、`TestRejectedWriteAuditCarriesTheTarget`、`TestRejectedWriteIsAudited` | E1–E2、E7 |
 | 按审计原值手动恢复 + 回读确认 | `TestManualRecoveryOfWorkloadImage`、`TestManualRecoveryOfWorkloadReplicas`、`TestManualRecoveryOfIngressRoute`、`TestAuditRowsNeverMixClustersInOneRecovery` | E3–E6 |
 | `air` / `tiger` 同名资源隔离 | `TestListResourcesRoutesToSelectedCluster`、`TestGetResourceRoutesToSelectedCluster`、`TestEventsAndLogsNeverReachTheOtherCluster`、`TestWriteIsolatedBetweenClusters`、`TestIngressWriteIsolatedBetweenClusters`、`TestMCPK8sListResourcesIsolatesClusters`、`TestConsoleListResourcesIsolatesClusters` | F1–F10 |
+| 容器内执行命令：输出、退出码、超时、断线、权限与审计 | `TestExecPodReturnsOutputAndExitCode`、`TestExecPodDroppedConnectionIsNotSuccess`、`TestExecPodTimeoutAndCancel`、`TestExecPodRequiresExecPermission`、`TestExecPodUpstreamFailuresAreSentinels`、`TestConsoleExecPodIsAdminOnly`、`TestMCPExecPod` | J1–J7 |
 | 审计写入失败不影响已完成操作 | `TestAuditSinkFailureDoesNotFailTheOperation` | — |
 
 ## 测试
@@ -1216,7 +1329,7 @@ T6 补齐的跨切面回归（`internal/k8s/acceptance_regression_test.go`）。
 - **Secret 不可达的正向尝试**：用 `Secret` / `secret` / `Secrets` / `ConfigMap` / `configmap` 五种写法调用公开 API，全部返回 `ErrKindUnsupported`。
 - **交错写的审计归属**：`air`/`tiger` 交替写四个操作，断言每行的 `cluster_id`、`resource_kind`、`resource_id` 与 `after` 都对应请求，而非碰巧正确的值。
 - **恢复不串集群**：在 `tiger` 有同名对象的前提下恢复 `air`，断言 `tiger` 的镜像与 `resourceVersion` 均未变、零写入。
-- **一次操作恰好一行审计**：对 9 个操作逐一断言，防止 MCP 包装层再次产生第二行矛盾记录。
+- **一次操作恰好一行审计**：对 10 个操作逐一断言，防止 MCP 包装层再次产生第二行矛盾记录。
 - **审计写入失败不失败操作**：用一个总是失败的 sink，断言写仍被受理且对象真的变更。
 
 测试样本中的 token 与 CA 均为虚构标记值（`MARKER-air-token` / `MARKER-tiger-token` 与自签 CA），`httptest` 服务器使用自签证书；不连接任何真实集群。
@@ -1233,6 +1346,7 @@ T6 补齐的跨切面回归（`internal/k8s/acceptance_regression_test.go`）。
 | `internal/k8s/workload_write_test.go` | 14 | 三类 workload 写、冲突、隔离、审计前后值、`restarted_at` 回读 |
 | `internal/k8s/ingress_write_test.go` | 12 | 路由/TLS 替换、字段保留、校验、审计、`HTTP: nil` 规则不 panic（B2） |
 | `internal/k8s/pod_logs_test.go` | 11 | 字节上限（读侧）、行数钳制、上次运行校验、容器解析（含 init 容器） |
+| `internal/k8s/pod_exec_test.go` | 8 | 容器内执行命令：WebSocket 与 SPDY 两条路径的输出、退出码、超时与断线，输出上限，权限，参数校验，上游错误不外泄 |
 | `internal/k8s/annotations_test.go` | 8 | 注解允许列表与敏感标记二次拦截 |
 | `internal/k8s/events_test.go` | 3 | `Event.Series.Count` 不被覆写为 1（B4） |
 | `internal/k8s/upstream_error_test.go` | 7 | 上游运行期错误分类为受控 sentinel，响应/日志/审计不泄露路径（B3） |
@@ -1246,6 +1360,7 @@ T6 补齐的跨切面回归（`internal/k8s/acceptance_regression_test.go`）。
 | `internal/connectapi/kubernetes_read_service_test.go` | 10 | Connect 只读入口、隔离、参数错误、凭据 |
 | `internal/connectapi/kubernetes_write_service_test.go` | 6 | Connect 写入口：镜像/扩缩容/重启/Ingress、冲突 |
 | `internal/connectapi/kubernetes_write_auth_test.go` | 4 | Connect 写权限与 `resource_version` 要求 |
+| `internal/connectapi/kubernetes_exec_service_test.go` | 3 | Connect 执行命令入口：仅 `admin` 可用、拒绝时审计含命令、错误码 |
 | `internal/connectapi/kubernetes_audit_test.go` | 10 | Connect 单次调用恰好一行审计、`CodeAborted→409`、写方法动作映射、越权拒绝仍含目标元数据（B5） |
 | `internal/connectapi/kubernetes_cluster_service_test.go` | 43 | 集群连接管理 Admin RPC：三种认证方式创建、列表/详情脱敏、留空保留、轮换失败不覆写、auth_type 切换、测试连接三态、context 解析、非 admin 全 RPC 拒绝与审计、TLS presence 与端点更新 |
 | `internal/connectapi/data_service_kubernetes_isolation_test.go` | 5 | `ExportConfig` 零集群凭据、`ImportConfig` 拒绝 `kubernetes_clusters` 顶层键、导出审计与资源分类隔离 |
@@ -1253,11 +1368,12 @@ T6 补齐的跨切面回归（`internal/k8s/acceptance_regression_test.go`）。
 | `internal/mcpserver/kubernetes_test.go` | 11 | MCP 集群列表、Token 默认 none、0 集群默认挂载与未接线缺失 |
 | `internal/mcpserver/kubernetes_read_test.go` | 10 | MCP 只读工具：隔离、授权、审计、错误、0 集群挂载 |
 | `internal/mcpserver/kubernetes_write_test.go` | 11 | MCP 写工具：冲突、权限、审计、响应、0 集群挂载 |
+| `internal/mcpserver/kubernetes_exec_test.go` | 2 | MCP 执行命令工具：`exec` 与 `write` Token 的区别、错误说明 |
 | `internal/mcpserver/kubernetes_e2e_scenarios_test.go` | 9 | 0 集群启动 → 动态创建三种认证集群 → 控制台/MCP 即时联动的端到端场景、轮换/启停/删除即时生效、动态双集群隔离、MCP Token 无管理能力、零凭据泄露 |
 | `internal/connectapi/kubernetes_cross_entrypoint_test.go` | 5 | 跨入口安全：MCP Token 不是控制台会话、非 admin 角色无法触达集群管理、非法 kubeconfig 全矩阵拒绝、动态创建后导出零凭据、拒绝审计零凭据 |
 | `internal/k8s/fixture_test.go` 等 | — | 双集群夹具（两个独立 `httptest` TLS Server、同名 namespace 与 10 类同名资源、假 API Server 执行 PUT 并校验 `resourceVersion`） |
 
-以上共 342 个测试函数。清单本身由 `TestDocTestInventoryCountsAreAccurate` 与 `TestDocCoversEveryKubernetesTestFile` 守卫：新增测试文件若不登记进本表，或计数与文件不符，CI 会失败。
+以上共 355 个测试函数。清单本身由 `TestDocTestInventoryCountsAreAccurate` 与 `TestDocCoversEveryKubernetesTestFile` 守卫：新增测试文件若不登记进本表，或计数与文件不符，CI 会失败。
 
 ## 回滚
 
@@ -1267,6 +1383,7 @@ T6 补齐的跨切面回归（`internal/k8s/acceptance_regression_test.go`）。
 
 - [功能说明](./features.md)
 - [ADR-0010：Kubernetes 集群连接改由 Web 控制台管理并存于 MongoDB](./adr/0010-kubernetes-clusters-console-mongodb.md) — 本功能的决策、凭据存储取舍与安全边界
+- [ADR-0012：容器内执行命令使用独立的 exec 权限](./adr/0012-kubernetes-pod-exec.md) — 权限分级、超时语义与协议回退
 - [ADR-0008：Kubernetes 集群凭据只在部署环境、按集群隔离](./adr/0008-kubernetes-credentials-deployment-only.md) — 已被 ADR-0010 替代；「按集群隔离、无隐式回退」要求仍然有效
 - [ADR-0001：MongoDB 明文存储 Secret](./adr/0001-plaintext-secrets-in-mongodb.md) — 本功能沿用的凭据存储范式
 - [ADR-0006：IP 轮换配置不在 MongoDB 中保存授权材料](./adr/0006-ip-rotation-no-authorization-in-mongodb.md) — 相反取舍的对照：授权材料与凭据的区别

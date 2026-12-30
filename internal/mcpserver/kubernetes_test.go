@@ -245,7 +245,7 @@ func TestMCPK8sWriteTokenCanReadClusters(t *testing.T) {
 }
 
 // TestMCPK8sToolsMountWithoutClusters proves the post-migration default: a wired
-// Kubernetes service registers all nine k8s_* tools even when no cluster exists
+// Kubernetes service registers every k8s_* tool even when no cluster exists
 // yet, and k8s_list_clusters answers an empty list rather than an error.
 //
 // Before the migration the tools were registered only when a static cluster
@@ -278,6 +278,7 @@ func TestMCPK8sToolsMountWithoutClusters(t *testing.T) {
 		listClustersToolName,
 		listResourcesToolName, getResourceToolName, listEventsToolName, getPodLogsToolName,
 		updateWorkloadImageToolName, scaleWorkloadToolName, restartWorkloadToolName, updateIngressToolName,
+		execPodToolName,
 	}
 	if len(mounted) != len(want) {
 		t.Errorf("mounted %d k8s_ tools, want exactly %d: %v", len(mounted), len(want), mounted)
@@ -323,6 +324,7 @@ func TestMCPK8sToolsAbsentWhenServiceUnwired(t *testing.T) {
 		listClustersToolName,
 		listResourcesToolName, getResourceToolName, listEventsToolName, getPodLogsToolName,
 		updateWorkloadImageToolName, scaleWorkloadToolName, restartWorkloadToolName, updateIngressToolName,
+		execPodToolName,
 	} {
 		if _, err := callTool(t, session, tool, map[string]any{}); err == nil {
 			t.Errorf("%s must not be registered when the Kubernetes service is unwired", tool)
