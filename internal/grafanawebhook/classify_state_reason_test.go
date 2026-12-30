@@ -49,10 +49,11 @@ func TestClassifyReadsStateReasonFromAnnotations(t *testing.T) {
 
 // 完整接收链路：规则名不变、只有注解说明原因的断采，绝不能成为可执行告警。
 func TestNoDataAsAlertingIsNeverActionable(t *testing.T) {
-	store := NewMemoryStore(WithMemoryServers(serverTW1))
+	const exampleServerID = "srv_11111111-1111-1111-1111-111111111111"
+	store := NewMemoryStore(WithMemoryServers(exampleServerID))
 	processor := NewProcessor(store, NewNormalizer("grafana", WithMapper(NewMapper(store, store))))
 	body := []byte(`{"status":"firing","alerts":[{"status":"firing",
-		"labels":{"alertname":"NodeTrafficLow","server_id":"` + serverTW1 + `"},
+		"labels":{"alertname":"NodeTrafficLow","server_id":"` + exampleServerID + `"},
 		"annotations":{"summary":"traffic is low","grafana_state_reason":"NoData"},
 		"startsAt":"2026-12-24T10:00:00Z","fingerprint":"fp-nodata-as-alerting"}]}`)
 	result, err := processor.ProcessPayload(context.Background(), body)
@@ -63,7 +64,7 @@ func TestNoDataAsAlertingIsNeverActionable(t *testing.T) {
 		t.Fatalf("events = %d, want 1", len(result.Events))
 	}
 	event := result.Events[0]
-	if event.ServerID != serverTW1 {
+	if event.ServerID != exampleServerID {
 		t.Fatalf("server_id = %q, want it resolved so the test proves the signal is what blocks", event.ServerID)
 	}
 	if event.IsActionableAlert() {

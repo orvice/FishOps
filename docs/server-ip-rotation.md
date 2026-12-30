@@ -354,7 +354,7 @@ Provider 返回后：
 
 ### 上线检查
 
-1. 同一服务器只有一个执行入口。若一台物理机在 FishOps 里配了多个逻辑入口（例如 TW1 与 VN1 指向同一台机器），必须给它们配置 **相同的 `rotation_group`**，否则数据库层的槽位互斥不会覆盖它们。上线前须另行确认这一点。FishOps 看不到外部的换 IP 任务，从旧自动化切换时先停旧、再启新，步骤见 [TW1 切换手册](./tw1-automation-cutover.md)。
+1. 同一服务器只有一个执行入口。若一台物理机在 FishOps 里配了多个逻辑入口，必须给它们配置 **相同的 `rotation_group`**，否则数据库层的槽位互斥不会覆盖它们。上线前须另行确认这一点。FishOps 看不到外部的换 IP 任务，从旧自动化切换时先停旧、再启新，示例见 [换 IP 自动化演练](./ip-rotation-rehearsal.md)。
 2. `credential_ref` 对应的环境变量已在部署环境中设置。
 3. 端点 URL 合规（https、不带 userinfo / query / fragment / token 形 path）；不合规的遗留配置在启动时会被清理并停用。
 4. 需要区分「地址已变」与「业务已恢复」时，配置 `ddns_hostname` 与 `verify_https_url`；两者都不配置时，验证只剩「地址变化」，成功判定会相应变宽。

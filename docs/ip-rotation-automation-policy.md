@@ -478,4 +478,4 @@ POST /api/webhooks/grafana   真实 Gin handler + 真实 Bearer 认证
 
 ### 9.5 范围外
 
-本文档不涉及 TW1 从旧 `air/auto` 的切换（见 [TW1 切换手册](./tw1-automation-cutover.md)）与 CloudSigma 写入流程（见 [CloudSigma 受控换 IP](./cloudsigma-controlled-change.md)），也不包含统一历史 UI。
+本文档不涉及旧自动化的切换（见 [换 IP 自动化演练](./ip-rotation-rehearsal.md)）与 CloudSigma 写入流程（见 [CloudSigma 受控换 IP](./cloudsigma-controlled-change.md)），也不包含统一历史 UI。
