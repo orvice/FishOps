@@ -74,6 +74,10 @@ const actionLabels: Record<string, string> = {
   restart_workload: "滚动重启",
   update_ingress: "替换 Ingress 路由",
   exec_pod: "容器内执行命令",
+  get_service_endpoints: "读取 Service 端点",
+  list_job_templates: "列出 Job 模板",
+  run_job: "运行 Job",
+  get_job_run: "查询 Job 运行",
   // Cluster connection management. The names match internal/k8s/cluster_manager.go
   // exactly: a label keyed on a name the server never writes would render as a raw
   // action string and hide which operation an operator performed.
@@ -105,6 +109,7 @@ const resourceTypeLabels: Record<string, string> = {
   settings: "settings",
   auth: "auth",
   kubernetes_cluster: "Kubernetes",
+  kubernetes_job_template: "Job 模板",
   registrar: "注册商",
   object_storage: "对象存储",
 }
@@ -120,6 +125,13 @@ const k8sMetadataOrder = [
   "permission",
   "source",
   "result",
+  "dry_run",
+  "template_name",
+  "template_id",
+  "job_run_id",
+  "image",
+  "service_account",
+  "state",
   "container",
   "command",
   "exit_code",
@@ -129,6 +141,8 @@ const k8sMetadataOrder = [
   "truncated",
   "related_pods",
   "resource_uid",
+  "ready_endpoints",
+  "not_ready_endpoints",
   // Cluster connection management writes these instead of a resource target. They
   // are ordered after the resource keys so a resource row's layout is unchanged.
   "auth_type",
@@ -146,6 +160,17 @@ const k8sMetadataLabels: Record<string, string> = {
   permission: "调用时权限",
   source: "来源",
   result: "结果",
+  dry_run: "服务端预检",
+  template_name: "Job 模板",
+  template_id: "Job 模板 ID",
+  job_run_id: "运行 ID",
+  image: "镜像",
+  service_account: "ServiceAccount",
+  state: "Job 状态",
+  token_id: "Token ID",
+  token_name: "Token 名称",
+  ready_endpoints: "就绪端点",
+  not_ready_endpoints: "未就绪端点",
   container: "容器",
   command: "命令",
   exit_code: "退出码",
@@ -171,6 +196,25 @@ const k8sAuthTypeLabels: Record<string, string> = {
   api_server_client_cert: "mTLS 客户端证书",
 }
 
+const k8sResultLabels: Record<string, string> = {
+  accepted: "已受理",
+  rejected: "已拒绝",
+  unknown: "未知",
+  preflight_passed: "预检通过，未写入",
+  replayed: "重复请求，未新建",
+}
+
+// hasAuditDetail reports whether a row has metadata worth expanding: Kubernetes
+// operations, and the changes to who may perform them.
+function hasAuditDetail(log: AuditLog): boolean {
+  return (
+    (isKubernetesLog(log) ||
+      log.resource_type === "mcp_token" ||
+      log.resource_type === "kubernetes_job_template") &&
+    Object.keys(log.metadata ?? {}).length > 0
+  )
+}
+
 // A write row is the one an operator acts on when recovering by hand, so it is
 // separated from the read-only rows rather than being just another entry.
 function isKubernetesWriteAction(action: string): boolean {
@@ -179,7 +223,8 @@ function isKubernetesWriteAction(action: string): boolean {
     action === "scale_workload" ||
     action === "restart_workload" ||
     action === "update_ingress" ||
-    action === "exec_pod"
+    action === "exec_pod" ||
+    action === "run_job"
   )
 }
 
@@ -195,7 +240,8 @@ function isKubernetesLog(log: AuditLog): boolean {
 function renderK8sMetadataValue(key: string, value: string): string {
   if (value === "") return "—"
   if (key === "auth_type") return k8sAuthTypeLabels[value] ?? value
-  if (key === "enabled" || key === "credential_rotated") {
+  if (key === "result") return k8sResultLabels[value] ?? value
+  if (key === "enabled" || key === "credential_rotated" || key === "dry_run") {
     return value === "true" ? "是" : value === "false" ? "否" : value
   }
   return value
@@ -419,7 +465,6 @@ function FilterField({
 // current state, not a replay of a logged value that may since be stale.
 function K8sAuditDetail({ log }: { log: AuditLog }) {
   const metadata = log.metadata ?? {}
-  const isWrite = isKubernetesWriteAction(log.action)
 
   // Known keys in a fixed order, then anything unexpected, so the panel reads the
   // same way for every row and a new metadata key is still shown rather than
@@ -450,10 +495,12 @@ function K8sAuditDetail({ log }: { log: AuditLog }) {
         ))}
       </dl>
 
-      {isWrite && (before !== undefined || after !== undefined) ? (
+      {before !== undefined || after !== undefined ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground text-xs">
-            修改前后值（按 before 手动恢复，不提供一键回滚）
+            {metadata["dry_run"] === "true"
+              ? "预检返回的差异，没有写入集群"
+              : "修改前后值（按 before 手动恢复，不提供一键回滚）"}
           </span>
           <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -479,7 +526,9 @@ function K8sAuditDetail({ log }: { log: AuditLog }) {
       ) : null}
       {metadata["result"] === "unknown" ? (
         <p className="text-destructive text-xs">
-          结果未知：命令可能已经执行，也可能仍在容器内运行。
+          {log.action === "run_job"
+            ? "结果未知：集群没有确认，Job 可能已经创建。"
+            : "结果未知：命令可能已经执行，也可能仍在容器内运行。"}
           {log.error ? `原因：${log.error}` : ""}
         </p>
       ) : null}
@@ -490,8 +539,7 @@ function K8sAuditDetail({ log }: { log: AuditLog }) {
 function AuditRow({ log }: { log: AuditLog }) {
   const [expanded, setExpanded] = useState(false)
   const k8s = isKubernetesLog(log)
-  const hasMetadata = log.metadata && Object.keys(log.metadata).length > 0
-  const canExpand = k8s && hasMetadata
+  const canExpand = hasAuditDetail(log)
 
   return (
     <>
@@ -509,9 +557,13 @@ function AuditRow({ log }: { log: AuditLog }) {
                 {actionLabels[log.action] ?? log.action}
               </code>
               {k8s && isKubernetesWriteAction(log.action) ? (
-                <Badge variant="outline" className="bg-amber-500/10">
-                  写操作
-                </Badge>
+                log.metadata?.["dry_run"] === "true" ? (
+                  <Badge variant="outline">预检</Badge>
+                ) : (
+                  <Badge variant="outline" className="bg-amber-500/10">
+                    写操作
+                  </Badge>
+                )
               ) : null}
             </div>
             {log.method && (
@@ -526,7 +578,7 @@ function AuditRow({ log }: { log: AuditLog }) {
                 onClick={() => setExpanded((current) => !current)}
                 className="text-primary w-fit text-xs hover:underline"
               >
-                {expanded ? "收起 Kubernetes 审计详情" : "展开 Kubernetes 审计详情"}
+                {expanded ? "收起详情" : "展开详情"}
               </button>
             ) : null}
           </div>

@@ -291,13 +291,13 @@ export function rolloutConverged(
 }
 
 // shouldPollRollout decides whether the post-write view keeps refreshing. It stops
-// as soon as the rollout is complete, so a finished write does not poll forever,
+// once the rollout has completed or failed, so a settled write does not poll forever,
 // and it never polls without a rollout block (an Ingress has none).
 export function shouldPollRollout(
   rollout: WorkloadRolloutView | undefined
 ): boolean {
   if (!rollout) return false
-  return rollout.status !== "complete"
+  return rollout.status !== "complete" && rollout.status !== "failed"
 }
 
 // workloadRolloutViewFromDetail projects a detail response onto the polling view.

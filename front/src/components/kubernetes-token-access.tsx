@@ -1,12 +1,13 @@
+import { useId } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { Check, LoaderCircle, ShieldCheck } from "lucide-react"
+import { LoaderCircle } from "lucide-react"
 
 import { listClusters, kubernetesQueryKeys } from "@/lib/kubernetes-api"
-import type { KubernetesPermissionValue } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { jobTemplateApi, jobTemplatesQueryKey } from "@/lib/kubernetes-job-api"
+import { kubernetesPaths } from "@/lib/kubernetes-ui"
+import type { KubernetesPermissionValue, KubernetesTokenAccess } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -47,61 +48,103 @@ const permissionOptions: Array<{
   },
 ]
 
-// KubernetesTokenAccessEditor is the shared permission + cluster allowlist picker.
-//
-// Permission and cluster list are edited together because the server replaces them
-// together: a permission pointing at a stale cluster list is exactly the
-// inconsistent state UpdateMcpTokenK8sAccess exists to prevent.
+export const emptyTokenAccess: KubernetesTokenAccess = {
+  permission: "none",
+  clusters: [],
+  jobTemplates: [],
+}
+
+// tokenAccessError returns why a grant cannot be saved. The server checks the same
+// rule: a permission without a cluster reaches nothing.
+export function tokenAccessError(
+  access: KubernetesTokenAccess
+): string | undefined {
+  if (access.permission !== "none" && access.clusters.length === 0) {
+    return "请至少选择一个集群"
+  }
+  return undefined
+}
+
+// KubernetesTokenAccessEditor edits a token's whole grant, because the server
+// replaces it as a whole.
 export function KubernetesTokenAccessEditor({
-  permission,
-  clusters,
-  onPermissionChange,
-  onClustersChange,
+  value,
+  onChange,
+  error,
   disabled,
 }: {
-  permission: KubernetesPermissionValue
-  clusters: string[]
-  onPermissionChange: (permission: KubernetesPermissionValue) => void
-  onClustersChange: (clusters: string[]) => void
+  value: KubernetesTokenAccess
+  onChange: (value: KubernetesTokenAccess) => void
+  error?: string
   disabled?: boolean
 }) {
+  const id = useId()
+  const granted = value.permission !== "none"
   // The cluster list is the same redacted ListClusters response the browser uses,
   // so the picker can only offer clusters that actually exist and are enabled.
   const clustersQuery = useQuery({
     queryKey: kubernetesQueryKeys.clusters,
     queryFn: listClusters,
     staleTime: 60_000,
-    // An admin managing tokens may hold no Kubernetes role themselves, in which
-    // case ListClusters is denied. The picker then falls back to a free-text
-    // cluster id, because refusing to configure a token is worse than letting an
-    // operator type an id the deployment configures.
+    // On failure the picker falls back to typed ids: refusing to configure a token
+    // is worse than letting an operator type an id the deployment configures.
+    retry: false,
+  })
+  const templatesQuery = useQuery({
+    queryKey: jobTemplatesQueryKey,
+    queryFn: jobTemplateApi.list,
+    enabled: granted,
     retry: false,
   })
 
-  const availableClusters = clustersQuery.data ?? []
-  const listUnavailable = clustersQuery.isError
-  const needsClusters = permission !== "none"
+  const clusters = clustersQuery.data ?? []
+  const templates = templatesQuery.data ?? []
+  const reaches = (clusterId: string, allowed = value.clusters) =>
+    allowed.includes("*") || allowed.includes(clusterId)
+  const offeredTemplates = templates.filter((t) => reaches(t.cluster_id))
 
-  function toggleCluster(clusterId: string) {
-    if (clusters.includes(clusterId)) {
-      onClustersChange(clusters.filter((entry) => entry !== clusterId))
-    } else {
-      onClustersChange([...clusters, clusterId])
-    }
+  // A cluster or template that was deleted or disabled is still in the grant. It is
+  // listed so that it can be seen and removed.
+  const staleClusters = value.clusters.filter(
+    (entry) => entry !== "*" && !clusters.some((c) => c.id === entry)
+  )
+  const staleTemplates = value.jobTemplates.filter(
+    (entry) => !offeredTemplates.some((t) => t.id === entry)
+  )
+
+  function setClusters(next: string[]) {
+    onChange({
+      ...value,
+      clusters: next,
+      // A template goes with its cluster: the server refuses one the token could not
+      // reach.
+      jobTemplates: value.jobTemplates.filter((entry) => {
+        const template = templates.find((t) => t.id === entry)
+        return !template || reaches(template.cluster_id, next)
+      }),
+    })
   }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="k8s-token-permission">Kubernetes 权限</Label>
+        <Label htmlFor={`${id}-permission`}>Kubernetes 权限</Label>
         <Select
-          value={permission}
-          onValueChange={(value) =>
-            onPermissionChange(value as KubernetesPermissionValue)
+          value={value.permission}
+          onValueChange={(next) =>
+            onChange(
+              next === "none"
+                ? emptyTokenAccess
+                : { ...value, permission: next as KubernetesPermissionValue }
+            )
           }
           disabled={disabled}
         >
-          <SelectTrigger id="k8s-token-permission" className="w-full">
+          <SelectTrigger
+            id={`${id}-permission`}
+            className="w-full"
+            aria-describedby={`${id}-permission-hint`}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -112,88 +155,190 @@ export function KubernetesTokenAccessEditor({
             ))}
           </SelectContent>
         </Select>
-        <p className="text-muted-foreground text-xs">
-          {permissionOptions.find((option) => option.value === permission)?.hint}
+        <p id={`${id}-permission-hint`} className="text-muted-foreground text-xs">
+          {permissionOptions.find((option) => option.value === value.permission)?.hint}
         </p>
       </div>
 
-      {needsClusters ? (
-        <div className="flex flex-col gap-2">
-          <Label>可访问集群（allowed_clusters）</Label>
-          <p className="text-muted-foreground text-xs">
-            必须显式选择。空列表等于没有集群可访问，<strong>不是</strong>通配。
-          </p>
-
+      {granted ? (
+        <fieldset
+          className="flex flex-col gap-2"
+          disabled={disabled}
+          aria-describedby={`${id}-clusters-hint`}
+        >
+          <legend className="mb-2 text-sm font-medium">可访问的集群</legend>
           {clustersQuery.isLoading ? (
-            <div className="text-muted-foreground flex items-center gap-2 text-sm">
-              <LoaderCircle className="size-4 animate-spin" />
-              加载集群列表…
-            </div>
-          ) : listUnavailable ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-muted-foreground text-xs">
-                当前账号无法列出集群（可能没有 Kubernetes 角色）。请直接填写集群 id，多个用逗号分隔。
-              </p>
-              <Input
-                className="font-mono"
-                value={clusters.join(",")}
-                onChange={(event) =>
-                  onClustersChange(
-                    event.target.value
-                      .split(",")
-                      .map((entry) => entry.trim())
-                      .filter(Boolean)
-                  )
-                }
-                placeholder="air,tiger"
-                disabled={disabled}
-              />
-            </div>
-          ) : availableClusters.length === 0 ? (
-            <div className="flex flex-col gap-1.5">
-              <p className="text-muted-foreground text-xs">
-                当前没有可授予的集群。集群由管理员在{" "}
-                <Link
-                  to="/kubernetes/clusters"
-                  className="text-primary underline-offset-2 hover:underline"
-                >
-                  Kubernetes → 管理集群
-                </Link>{" "}
-                中添加；添加后此处会自动出现，无需刷新页面。
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {availableClusters.map((cluster) => {
-                const selected = clusters.includes(cluster.id)
-                return (
-                  <Button
-                    key={cluster.id}
-                    type="button"
-                    variant={selected ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleCluster(cluster.id)}
-                    disabled={disabled}
-                    className={cn("gap-1.5", !selected && "text-muted-foreground")}
-                  >
-                    {selected ? <Check className="size-3.5" /> : null}
-                    {cluster.name}
-                    <code className="text-xs opacity-70">{cluster.id}</code>
-                  </Button>
+            <Loading label="加载集群列表…" />
+          ) : clustersQuery.isError ? (
+            <Input
+              className="font-mono"
+              aria-label="集群 ID，多个用逗号分隔"
+              value={value.clusters.join(",")}
+              onChange={(event) =>
+                setClusters(
+                  event.target.value
+                    .split(",")
+                    .map((entry) => entry.trim())
+                    .filter(Boolean)
                 )
-              })}
-            </div>
+              }
+              placeholder="air,tiger"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          ) : (
+            <>
+              {value.clusters.includes("*") ? (
+                <Option
+                  label="全部集群"
+                  detail="*"
+                  checked
+                  onToggle={() => setClusters(toggled(value.clusters, "*"))}
+                />
+              ) : null}
+              {clusters.map((cluster) => (
+                <Option
+                  key={cluster.id}
+                  label={cluster.name}
+                  detail={cluster.id}
+                  checked={value.clusters.includes(cluster.id)}
+                  onToggle={() => setClusters(toggled(value.clusters, cluster.id))}
+                />
+              ))}
+              {staleClusters.map((entry) => (
+                <Option
+                  key={entry}
+                  label={entry}
+                  detail="已删除或停用"
+                  checked
+                  onToggle={() => setClusters(toggled(value.clusters, entry))}
+                />
+              ))}
+            </>
           )}
-
-          {clusters.includes("*") ? (
-            <Badge variant="outline" className="w-fit bg-amber-500/10">
-              <ShieldCheck className="size-3" />
-              已授予全部集群（*）
-            </Badge>
+          <p id={`${id}-clusters-hint`} className="text-muted-foreground text-xs">
+            {clustersQuery.isError
+              ? "无法列出集群，请直接填写集群 ID，多个用逗号分隔。"
+              : clustersQuery.isSuccess && clusters.length === 0
+                ? "还没有可授予的集群。"
+                : "Token 只能访问勾选的集群。"}
+            {clustersQuery.isSuccess && clusters.length === 0 ? (
+              <Link
+                to={kubernetesPaths.clusters}
+                className="text-primary ml-1 hover:underline"
+              >
+                添加集群
+              </Link>
+            ) : null}
+          </p>
+          {error ? (
+            <p role="alert" className="text-destructive text-xs">
+              {error}
+            </p>
           ) : null}
-        </div>
+        </fieldset>
+      ) : null}
+
+      {granted ? (
+        <fieldset
+          className="flex flex-col gap-2"
+          disabled={disabled}
+          aria-describedby={`${id}-templates-hint`}
+        >
+          <legend className="mb-2 text-sm font-medium">可运行的 Job 模板</legend>
+          {templatesQuery.isLoading ? (
+            <Loading label="加载 Job 模板…" />
+          ) : (
+            <>
+              {offeredTemplates.map((template) => (
+                <Option
+                  key={template.id}
+                  label={template.name}
+                  detail={`${template.cluster_id} / ${template.namespace}${template.enabled ? "" : "（已停用）"}`}
+                  checked={value.jobTemplates.includes(template.id)}
+                  onToggle={() =>
+                    onChange({
+                      ...value,
+                      jobTemplates: toggled(value.jobTemplates, template.id),
+                    })
+                  }
+                />
+              ))}
+              {staleTemplates.map((entry) => (
+                <Option
+                  key={entry}
+                  label={entry}
+                  detail={
+                    templatesQuery.isError ? "无法加载详情" : "已删除，请取消勾选"
+                  }
+                  checked
+                  onToggle={() =>
+                    onChange({
+                      ...value,
+                      jobTemplates: toggled(value.jobTemplates, entry),
+                    })
+                  }
+                />
+              ))}
+            </>
+          )}
+          <p id={`${id}-templates-hint`} className="text-muted-foreground text-xs">
+            {templatesQuery.isSuccess && offeredTemplates.length === 0
+              ? "所选集群还没有 Job 模板。"
+              : "需要逐个授予，任何权限级别都不包含运行 Job。"}
+            <Link
+              to={kubernetesPaths.jobTemplates}
+              className="text-primary ml-1 hover:underline"
+            >
+              管理 Job 模板
+            </Link>
+          </p>
+        </fieldset>
       ) : null}
     </div>
+  )
+}
+
+function toggled(values: string[], value: string): string[] {
+  return values.includes(value)
+    ? values.filter((entry) => entry !== value)
+    : [...values, value]
+}
+
+function Loading({ label }: { label: string }) {
+  return (
+    <div className="text-muted-foreground flex items-center gap-2 text-sm">
+      <LoaderCircle className="size-4 animate-spin" />
+      {label}
+    </div>
+  )
+}
+
+function Option({
+  label,
+  detail,
+  checked,
+  onToggle,
+}: {
+  label: string
+  detail: string
+  checked: boolean
+  onToggle: () => void
+}) {
+  return (
+    <label className="flex min-h-6 items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        className="accent-primary size-4 shrink-0"
+        checked={checked}
+        onChange={onToggle}
+      />
+      <span className="min-w-0 break-all">{label}</span>
+      <span className="text-muted-foreground font-mono text-xs break-all">
+        {detail}
+      </span>
+    </label>
   )
 }
 
@@ -203,9 +348,11 @@ export function KubernetesTokenAccessEditor({
 export function KubernetesTokenAccessBadges({
   permission,
   clusters,
+  jobTemplateCount,
 }: {
   permission: KubernetesPermissionValue
   clusters: string[]
+  jobTemplateCount: number
 }) {
   if (permission === "none") {
     return <Badge variant="outline">无 K8s 权限</Badge>
@@ -237,6 +384,9 @@ export function KubernetesTokenAccessBadges({
           </code>
         ))
       )}
+      {jobTemplateCount > 0 ? (
+        <Badge variant="outline">{jobTemplateCount} 个 Job 模板</Badge>
+      ) : null}
     </div>
   )
 }
