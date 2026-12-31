@@ -8,7 +8,7 @@ import (
 )
 
 // The cross-cluster isolation tests. Both fake clusters hold the same namespace
-// and the same ten resource names with different content, so every assertion here
+// and the same resource names with different content, so every assertion here
 // is also a cluster-identity check: if a request reached the wrong cluster the
 // value would differ.
 
@@ -17,7 +17,7 @@ func readerPrincipal() Principal {
 	return Principal{Source: SourceAPI, ActorEmail: "ops@example.com", Permission: PermissionRead, AllowedClusters: []string{EveryCluster}}
 }
 
-// TestListResourcesRoutesToSelectedCluster walks all ten kinds and proves each
+// TestListResourcesRoutesToSelectedCluster walks every kind and proves each
 // list call reaches only the selected cluster.
 func TestListResourcesRoutesToSelectedCluster(t *testing.T) {
 	f := newDualClusterFixture(t)
@@ -69,7 +69,7 @@ func TestListResourcesRoutesToSelectedCluster(t *testing.T) {
 	}
 }
 
-// TestGetResourceRoutesToSelectedCluster walks all ten kinds and proves each
+// TestGetResourceRoutesToSelectedCluster walks every kind and proves each
 // detail read reaches only the selected cluster.
 func TestGetResourceRoutesToSelectedCluster(t *testing.T) {
 	f := newDualClusterFixture(t)

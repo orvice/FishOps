@@ -22,6 +22,7 @@ import { AuditLogsPage } from "./pages/audit-logs"
 import { KubernetesPage } from "./pages/kubernetes"
 import { KubernetesDetailPage } from "./pages/kubernetes-detail"
 import { KubernetesClustersPage } from "./pages/kubernetes-clusters"
+import { KubernetesJobTemplatesPage } from "./pages/kubernetes-job-templates"
 import { RegistrarAccountsPage } from "./pages/registrar-accounts"
 import { RegistrarDomainsPage } from "./pages/registrar-domains"
 import { ObjectStoragePage } from "./pages/object-storage"
@@ -215,6 +216,14 @@ export function App() {
           element={
             <RequireAuth>
               <KubernetesClustersPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/kubernetes/clusters/job-templates"
+          element={
+            <RequireAuth>
+              <KubernetesJobTemplatesPage />
             </RequireAuth>
           }
         />

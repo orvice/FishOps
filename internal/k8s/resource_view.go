@@ -28,6 +28,9 @@ type ResourceSummary struct {
 	Images []string
 	// NodeName is set for pods only.
 	NodeName string
+	// Reason is why a pod is not healthy, such as CrashLoopBackOff. It is set for
+	// pods only, and is empty for a healthy one.
+	Reason string
 }
 
 // Container is one container's read-only state.
@@ -40,14 +43,6 @@ type Container struct {
 	State string
 	// Reason explains a waiting or terminated state.
 	Reason string
-}
-
-// PodCondition is one pod condition.
-type PodCondition struct {
-	Type    string
-	Status  string
-	Reason  string
-	Message string
 }
 
 // WorkloadDetail covers Deployment, StatefulSet and DaemonSet.
@@ -68,6 +63,58 @@ type WorkloadDetail struct {
 	// previous value in a restart confirmation without re-deriving where the server
 	// wrote it.
 	RestartedAt string
+	// ObservedGeneration is the generation the controller last acted on. While it
+	// trails the object's generation the replica counts describe the old spec.
+	ObservedGeneration int64
+	Conditions         []Condition
+	// VolumeClaims are the persistent volume claims the pod template mounts.
+	VolumeClaims []VolumeClaim
+}
+
+// Condition is one status condition of an object.
+type Condition struct {
+	Type    string
+	Status  string
+	Reason  string
+	Message string
+}
+
+// VolumeClaim is one persistent volume claim a pod spec uses.
+type VolumeClaim struct {
+	VolumeName string
+	ClaimName  string
+	// Generated reports that each pod gets its own claim, in which case ClaimName
+	// is a pattern such as "data-db-{ordinal}".
+	Generated bool
+	// ReadOnly reports that the pod asked for the whole volume read-only.
+	ReadOnly bool
+	Mounts   []VolumeMount
+}
+
+// VolumeMount is where one container sees a volume.
+type VolumeMount struct {
+	Container string
+	// MountPath is the device path when Device is set.
+	MountPath string
+	SubPath   string
+	// ReadOnly is the effective setting: the mount or the whole volume is read-only.
+	ReadOnly bool
+	Device   bool
+}
+
+// PersistentVolumeClaimDetail is the claim-specific detail block. It describes
+// the binding; the volume's contents are never read.
+type PersistentVolumeClaimDetail struct {
+	// Phase is "Pending", "Bound" or "Lost".
+	Phase            string
+	StorageClass     string
+	VolumeName       string
+	VolumeMode       string
+	AccessModes      []string
+	RequestedStorage string
+	// CapacityStorage is empty until the claim is bound.
+	CapacityStorage string
+	Conditions      []Condition
 }
 
 // PodDetail is the pod-specific detail block.
@@ -78,11 +125,12 @@ type PodDetail struct {
 	HostIP         string
 	Containers     []Container
 	InitContainers []Container
-	Conditions     []PodCondition
+	Conditions     []Condition
 	QOSClass       string
 	RestartCount   int32
 	OwnerKind      string
 	OwnerName      string
+	VolumeClaims   []VolumeClaim
 }
 
 // ServicePort is one service port mapping.
@@ -139,14 +187,6 @@ type IngressDetail struct {
 	LoadBalancerIngress []string
 }
 
-// NodeCondition is one node condition.
-type NodeCondition struct {
-	Type    string
-	Status  string
-	Reason  string
-	Message string
-}
-
 // NodeAddress is one node address.
 type NodeAddress struct {
 	Type    string
@@ -159,7 +199,7 @@ type NodeDetail struct {
 	KubeletVersion   string
 	OSImage          string
 	ContainerRuntime string
-	Conditions       []NodeCondition
+	Conditions       []Condition
 	Addresses        []NodeAddress
 	CapacityCPU      string
 	CapacityMemory   string
@@ -208,8 +248,10 @@ type Resource struct {
 	Namespace   *NamespaceDetail
 	Job         *JobDetail
 	CronJob     *CronJobDetail
+
+	PersistentVolumeClaim *PersistentVolumeClaimDetail
 	// RelatedPods is the pods a workload owns, resolved through the controller
-	// ownership chain.
+	// ownership chain, or the pods that mount a claim.
 	RelatedPods []ResourceSummary
 }
 

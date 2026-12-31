@@ -27,6 +27,7 @@ import (
 	"github.com/orvice/FishOps/internal/k8s"
 	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"github.com/orvice/FishOps/internal/store"
+	"github.com/orvice/FishOps/internal/store/storetest"
 	pb "github.com/orvice/FishOps/pkg/proto/neoline/v1"
 	"github.com/orvice/FishOps/pkg/proto/neoline/v1/neolinev1connect"
 )
@@ -94,8 +95,8 @@ func (s *consoleK8sStore) DeleteMcpToken(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *consoleK8sStore) UpdateMcpTokenK8sAccess(_ context.Context, id, permission string, clusters []string) (store.McpToken, error) {
-	switch permission {
+func (s *consoleK8sStore) UpdateMcpTokenK8sAccess(_ context.Context, id string, access store.McpTokenK8sAccess) (store.McpToken, error) {
+	switch access.Permission {
 	case "none", "read", "write", "exec":
 	default:
 		return store.McpToken{}, store.ErrMcpTokenK8sPermissionInvalid
@@ -106,8 +107,9 @@ func (s *consoleK8sStore) UpdateMcpTokenK8sAccess(_ context.Context, id, permiss
 	if !ok {
 		return store.McpToken{}, store.ErrMcpTokenNotFound
 	}
-	token.K8sPermission = permission
-	token.AllowedClusters = clusters
+	token.K8sPermission = access.Permission
+	token.AllowedClusters = access.Clusters
+	token.AllowedJobTemplates = access.JobTemplates
 	s.tokens[id] = token
 	return token, nil
 }
@@ -153,11 +155,13 @@ func newConsoleK8sEnv(t *testing.T) *consoleK8sEnv {
 		"plainadmin": {Token: "plainadmin", UserID: "u-plain", Email: "plain@example.com", Role: store.RoleAdmin, ExpiresAt: expires},
 	})
 
-	svc := k8s.NewService(newConsoleRegistry(t), k8s.WithAuditSink(st))
+	registry := newConsoleRegistry(t)
+	svc := k8s.NewService(registry, k8s.WithAuditSink(st))
+	templates := k8s.NewJobTemplateManager(storetest.NewMemory(), registry)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Register(r, st, nil, nil, nil, nil, WithKubernetes(svc))
+	Register(r, st, nil, nil, nil, nil, WithKubernetes(svc), WithKubernetesJobTemplates(templates))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 
@@ -603,7 +607,7 @@ func newConsoleFakeServer(t *testing.T) *consoleFakeServer {
 	return newConsoleFakeServerNamed(t, "air")
 }
 
-// newConsoleFakeServerNamed builds a fake Kubernetes API that serves the ten kinds
+// newConsoleFakeServerNamed builds a fake Kubernetes API that serves every kind
 // with content tagged by the cluster name, so a cross-cluster mix-up is visible in
 // the data. It also applies PUTs with the resourceVersion precondition, so the write
 // tests exercise the real client path.

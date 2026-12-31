@@ -37,6 +37,10 @@ type McpToken struct {
 	// missing list means no clusters; it is never a wildcard. The wildcard "*"
 	// must be granted deliberately.
 	AllowedClusters []string `bson:"allowed_clusters,omitempty" json:"allowed_clusters,omitempty"`
+	// AllowedJobTemplates lists the Kubernetes Job templates this token may run. It
+	// is separate from K8sPermission because no permission level implies it, and it
+	// has no wildcard: a template added later must be granted by name.
+	AllowedJobTemplates []string `bson:"allowed_job_templates,omitempty" json:"allowed_job_templates,omitempty"`
 }
 
 // EnsureMcpTokenIndexes creates the unique index on token_hash used to look up

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Kind is one of the ten resource kinds this feature reads. It is a closed set:
+// Kind is one of the eleven resource kinds this feature reads. It is a closed set:
 // an unrecognised kind is rejected rather than being passed through to a
 // dynamic client, so a caller cannot use this API to read an arbitrary resource
 // the deployment never intended to expose.
@@ -23,6 +23,8 @@ const (
 	KindPod         Kind = "Pod"
 	KindService     Kind = "Service"
 	KindIngress     Kind = "Ingress"
+
+	KindPersistentVolumeClaim Kind = "PersistentVolumeClaim"
 )
 
 // supportedKinds is the closed set in display order. The order is used for error
@@ -38,6 +40,7 @@ var supportedKinds = []Kind{
 	KindPod,
 	KindService,
 	KindIngress,
+	KindPersistentVolumeClaim,
 }
 
 // kindMeta records the two facts the shared target validation needs.
@@ -59,6 +62,8 @@ var kindRegistry = map[Kind]kindMeta{
 	KindPod:         {namespaced: true},
 	KindService:     {namespaced: true},
 	KindIngress:     {namespaced: true},
+
+	KindPersistentVolumeClaim: {namespaced: true},
 }
 
 // ErrKindUnsupported reports a kind outside the closed set.

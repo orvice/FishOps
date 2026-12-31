@@ -27,7 +27,10 @@ import (
 
 // IngressWriteResult is the outcome of an Ingress update.
 type IngressWriteResult struct {
-	Accepted        bool
+	Accepted bool
+	// DryRun reports that the server validated the change without storing it. Only
+	// ResourceVersion and Changes are set then.
+	DryRun          bool
 	ResourceVersion string
 	Generation      int64
 	// Object is the Ingress read back immediately after the write, including the
@@ -43,8 +46,9 @@ type UpdateIngressInput struct {
 	Name            string
 	ResourceVersion string
 	// Rules and TLS replace spec.rules and spec.tls wholesale.
-	Rules []IngressRule
-	TLS   []IngressTLS
+	Rules  []IngressRule
+	TLS    []IngressTLS
+	DryRun bool
 }
 
 // UpdateIngress replaces an existing Ingress's routing and TLS references.
@@ -86,7 +90,7 @@ func UpdateIngress(ctx context.Context, client kubernetes.Interface, in UpdateIn
 	current.Spec.Rules = buildIngressRules(in.Rules)
 	current.Spec.TLS = buildIngressTLS(in.TLS)
 
-	updated, err := client.NetworkingV1().Ingresses(in.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	updated, err := client.NetworkingV1().Ingresses(in.Namespace).Update(ctx, current, updateOptions(in.DryRun))
 	if err != nil {
 		if apierrors.IsConflict(err) {
 			version := ""
@@ -103,6 +107,9 @@ func UpdateIngress(ctx context.Context, client kubernetes.Interface, in UpdateIn
 
 	afterRoute := renderIngressRoute(ingressDetailOf(updated))
 	changes := []FieldChange{{Field: "spec.rules+spec.tls", Before: beforeRoute, After: afterRoute}}
+	if in.DryRun {
+		return IngressWriteResult{DryRun: true, ResourceVersion: in.ResourceVersion, Changes: changes}, nil
+	}
 
 	result := IngressWriteResult{
 		Accepted:        true,

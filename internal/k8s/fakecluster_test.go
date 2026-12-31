@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -55,6 +56,13 @@ type fakeCluster struct {
 	status int
 	// writes records every applied update.
 	writes []writeRecord
+	// creates records the path of every stored create.
+	creates []string
+	// cutCreates stores a create but breaks the connection halfway through the
+	// answer.
+	cutCreates bool
+	// admit, when set, changes a submitted object the way an admission webhook would.
+	admit func(metav1.Object)
 	// exec answers pods/exec requests; execs records them.
 	exec  http.HandlerFunc
 	execs []*http.Request
@@ -123,6 +131,21 @@ func (c *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 		c.handlePut(w, r)
 		return
 	}
+	if r.Method == http.MethodPost {
+		if c.cutCreates {
+			w = cutResponse{w}
+		}
+		k8stest.ServeCreate(w, r, func(path string) bool {
+			_, ok := c.objectAt(path)
+			return ok
+		}, func(path string, object any) {
+			c.addObject(path, object)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.creates = append(c.creates, path)
+		})
+		return
+	}
 
 	// Pod logs are served as plain text, not JSON.
 	if hasLog && strings.HasSuffix(r.URL.Path, "/log") {
@@ -132,7 +155,7 @@ func (c *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if hasBody {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(k8stest.FilterList(r, body)))
 		return
 	}
 	// A path with no canned object is a not-found, which is what a real API server
@@ -177,12 +200,28 @@ func (c *fakeCluster) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if c.admit != nil {
+		if raw, err = admitObject(raw, contentType, c.admit); err != nil {
+			statusError(w, r, http.StatusInternalServerError, "InternalError", "admission failed")
+			return
+		}
+	}
+
 	next := nextResourceVersion(storedVersion)
+	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
+	if dryRun {
+		next = storedVersion
+	}
 	// Re-encode the submitted object with the new version. The client decodes the
 	// response with the same codec it encoded with, so the type must match.
 	encoded, err := rewriteResourceVersion(raw, contentType, next)
 	if err != nil {
 		statusError(w, r, http.StatusInternalServerError, "InternalError", "cannot rewrite the submitted object")
+		return
+	}
+	if dryRun {
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(encoded)
 		return
 	}
 	// The fixture stores objects as JSON so a later GET can serve them regardless of
@@ -315,6 +354,39 @@ func (c *fakeCluster) execRequests() []*http.Request {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]*http.Request(nil), c.execs...)
+}
+
+// cutResponse promises a longer body than it sends, so the server drops the
+// connection and the client sees the answer end early.
+type cutResponse struct{ http.ResponseWriter }
+
+func (w cutResponse) WriteHeader(code int) {
+	w.Header().Set("Content-Length", "1000000")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// admitObject applies an admission change to a submitted body.
+func admitObject(raw []byte, contentType string, admit func(metav1.Object)) ([]byte, error) {
+	obj, err := decodeAnyObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	admit(obj)
+	return encodeObject(obj, contentType)
+}
+
+// removeObject deletes a stored object.
+func (c *fakeCluster) removeObject(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.objects, path)
+}
+
+// createdPaths returns the path of every object the cluster created.
+func (c *fakeCluster) createdPaths() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.creates...)
 }
 
 // conflictPath makes one path answer 409 regardless of the version.
@@ -459,6 +531,8 @@ func errorBodyForStatus(status int) string {
 		reason = "NotFound"
 	case http.StatusConflict:
 		reason = "Conflict"
+	case http.StatusServiceUnavailable:
+		reason = "ServiceUnavailable"
 	}
 	return fmt.Sprintf(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":%q,`+
 		`"message":"operation failed for /etc/fishops/kubeconfig/MARKER-secret-path","code":%d}`, reason, status)
@@ -525,6 +599,8 @@ func listPath(kind Kind, namespace string) string {
 		return "/apis/batch/v1/namespaces/" + namespace + "/cronjobs"
 	case KindIngress:
 		return "/apis/networking.k8s.io/v1/namespaces/" + namespace + "/ingresses"
+	case KindPersistentVolumeClaim:
+		return "/api/v1/namespaces/" + namespace + "/persistentvolumeclaims"
 	default:
 		return ""
 	}

@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/store"
 	pb "github.com/orvice/FishOps/pkg/proto/neoline/v1"
 )
 
@@ -83,8 +84,15 @@ func toK8sConnectError(err error) error {
 		errors.Is(err, k8s.ErrReplicasInvalid),
 		errors.Is(err, k8s.ErrScaleDaemonSet),
 		errors.Is(err, k8s.ErrIngressRouteInvalid),
-		errors.Is(err, k8s.ErrWriteFieldUnchanged):
+		errors.Is(err, k8s.ErrWriteFieldUnchanged),
+		errors.Is(err, k8s.ErrJobTemplateInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, k8s.ErrJobTemplateNotFound):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, store.ErrKubernetesJobTemplateNameTaken):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, k8s.ErrJobsNotConfigured):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, k8s.ErrResourceVersionConflict):
 		// Aborted is the canonical code for "a concurrency precondition failed".
 		// The message names the object's current version so a caller can re-read

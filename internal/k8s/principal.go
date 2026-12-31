@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/orvice/FishOps/internal/store"
@@ -146,6 +147,10 @@ type Principal struct {
 	// "all enabled clusters" unambiguously, so an empty value can never widen
 	// access by accident.
 	AllowedClusters []string
+	// AllowedJobTemplates lists the Job templates the principal may run. No
+	// permission level implies one, and there is no wildcard. Console sessions have
+	// none: templates are run over MCP.
+	AllowedJobTemplates []string
 }
 
 // EveryCluster is the wildcard an allowlist uses for "all enabled clusters".
@@ -188,8 +193,20 @@ func McpPrincipal(token McpTokenIdentity, permission Permission, clusters []stri
 		TokenName:       token.Name,
 		TokenPrefix:     token.Prefix,
 		Permission:      permission,
-		AllowedClusters: normalizeClusterList(clusters),
+		AllowedClusters: store.NormalizeAllowlist(clusters),
 	}
+}
+
+// WithJobTemplates returns the principal with its Job template allowlist set.
+func (p Principal) WithJobTemplates(templates []string) Principal {
+	p.AllowedJobTemplates = store.NormalizeAllowlist(templates)
+	return p
+}
+
+// AllowsJobTemplate reports whether the principal may run a template. It does not
+// decide which cluster: the caller authorizes that separately.
+func (p Principal) AllowsJobTemplate(id string) bool {
+	return p.Permission.Allows(PermissionRead) && id != "" && slices.Contains(p.AllowedJobTemplates, id)
 }
 
 // McpTokenIdentity is the display identity of an authenticated MCP token. It
@@ -264,26 +281,4 @@ func (p Principal) AuthorizeManagement() error {
 		return ErrPermissionDenied
 	}
 	return nil
-}
-
-// normalizeClusterList trims, de-duplicates and drops empty entries. A list that
-// becomes empty stays empty, which denies every cluster.
-func normalizeClusterList(clusters []string) []string {
-	if len(clusters) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(clusters))
-	seen := make(map[string]struct{}, len(clusters))
-	for _, c := range clusters {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, dup := seen[c]; dup {
-			continue
-		}
-		seen[c] = struct{}{}
-		out = append(out, c)
-	}
-	return out
 }

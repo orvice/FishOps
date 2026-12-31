@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -11,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
-// populateMCPCluster installs the ten kinds into an MCP test cluster.
+// populateMCPCluster installs every supported kind into an MCP test cluster.
 //
 // It mirrors the domain and console fixtures: the same names, with every asserted
 // value tagged by the cluster name, so a tool call that reached the wrong cluster
@@ -222,6 +223,11 @@ func populateMCPCluster(s *fakeK8sServer) {
 	}
 	s.addObject("/apis/networking.k8s.io/v1/namespaces/"+namespace+"/ingresses", envelope("Ingress", "networking.k8s.io/v1", []any{ingress}))
 	s.addObject("/apis/networking.k8s.io/v1/namespaces/"+namespace+"/ingresses/"+app, ingress)
+
+	// PersistentVolumeClaim and EndpointSlice
+	for path, object := range k8stest.StorageObjects(name, namespace, app) {
+		s.addObject(path, object)
+	}
 
 	// Events, matched to the Deployment by involved object.
 	event := corev1.Event{

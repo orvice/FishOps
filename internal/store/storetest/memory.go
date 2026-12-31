@@ -31,6 +31,9 @@ type Memory struct {
 	users    map[string]memoryUser
 	// k8sClusters holds console-managed cluster connections by id.
 	k8sClusters map[string]store.KubernetesCluster
+	// k8sJobTemplates and k8sJobRuns hold Job templates and runs by id.
+	k8sJobTemplates map[string]store.KubernetesJobTemplate
+	k8sJobRuns      map[string]store.KubernetesJobRun
 
 	sessionSeq int
 
@@ -51,6 +54,9 @@ func NewMemory() *Memory {
 		sessions:    map[string]store.Session{},
 		cache:       map[string][]byte{},
 		k8sClusters: map[string]store.KubernetesCluster{},
+
+		k8sJobTemplates: map[string]store.KubernetesJobTemplate{},
+		k8sJobRuns:      map[string]store.KubernetesJobRun{},
 	}
 }
 

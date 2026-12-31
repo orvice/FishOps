@@ -125,6 +125,7 @@ func summaryToProto(summary k8s.ResourceSummary) *pb.KubernetesResourceSummary {
 		Status:          summary.Status,
 		Images:          summary.Images,
 		NodeName:        summary.NodeName,
+		Reason:          summary.Reason,
 	}
 }
 
@@ -161,6 +162,18 @@ func resourceToProto(resource k8s.Resource) *pb.KubernetesResource {
 	if resource.CronJob != nil {
 		out.CronJob = cronJobToProto(resource.CronJob)
 	}
+	if claim := resource.PersistentVolumeClaim; claim != nil {
+		out.PersistentVolumeClaim = &pb.KubernetesPersistentVolumeClaimDetail{
+			Phase:            claim.Phase,
+			StorageClass:     claim.StorageClass,
+			VolumeName:       claim.VolumeName,
+			VolumeMode:       claim.VolumeMode,
+			AccessModes:      claim.AccessModes,
+			RequestedStorage: claim.RequestedStorage,
+			CapacityStorage:  claim.CapacityStorage,
+			Conditions:       conditionsToProto(claim.Conditions),
+		}
+	}
 	return out
 }
 
@@ -175,7 +188,36 @@ func workloadToProto(detail *k8s.WorkloadDetail) *pb.KubernetesWorkloadDetail {
 		Selector:          detail.Selector,
 		RolloutStatus:     detail.RolloutStatus,
 		RestartedAt:       detail.RestartedAt,
+
+		ObservedGeneration: detail.ObservedGeneration,
+		Conditions:         conditionsToProto(detail.Conditions),
+		VolumeClaims:       volumeClaimsToProto(detail.VolumeClaims),
 	}
+}
+
+func conditionsToProto(conditions []k8s.Condition) []*pb.KubernetesCondition {
+	var out []*pb.KubernetesCondition
+	for _, c := range conditions {
+		out = append(out, &pb.KubernetesCondition{Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message})
+	}
+	return out
+}
+
+func volumeClaimsToProto(claims []k8s.VolumeClaim) []*pb.KubernetesVolumeClaim {
+	var out []*pb.KubernetesVolumeClaim
+	for _, claim := range claims {
+		view := &pb.KubernetesVolumeClaim{
+			VolumeName: claim.VolumeName, ClaimName: claim.ClaimName, Generated: claim.Generated, ReadOnly: claim.ReadOnly,
+		}
+		for _, mount := range claim.Mounts {
+			view.Mounts = append(view.Mounts, &pb.KubernetesVolumeMount{
+				Container: mount.Container, MountPath: mount.MountPath, SubPath: mount.SubPath,
+				ReadOnly: mount.ReadOnly, Device: mount.Device,
+			})
+		}
+		out = append(out, view)
+	}
+	return out
 }
 
 func containersToProto(containers []k8s.Container) []*pb.KubernetesContainer {
@@ -208,6 +250,7 @@ func podToProto(detail *k8s.PodDetail) *pb.KubernetesPodDetail {
 		RestartCount:   detail.RestartCount,
 		OwnerKind:      detail.OwnerKind,
 		OwnerName:      detail.OwnerName,
+		VolumeClaims:   volumeClaimsToProto(detail.VolumeClaims),
 	}
 	for _, condition := range detail.Conditions {
 		out.Conditions = append(out.Conditions, &pb.KubernetesPodCondition{

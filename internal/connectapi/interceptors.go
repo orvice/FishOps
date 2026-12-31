@@ -189,6 +189,9 @@ func requiresAdmin(procedure string) bool {
 	// resources, never to the connections themselves.
 	case "KubernetesClusterService":
 		return true
+	// A template decides what an MCP token may run in a cluster.
+	case "KubernetesJobTemplateService":
+		return true
 	}
 	// Kubernetes access is decided by the shared permission ladder below, not by
 	// the admin role: k8s_viewer and k8s_operator are deliberately non-admin. The
@@ -520,6 +523,8 @@ func auditResourceType(procedure string) string {
 		// under the same resource type as cluster access keeps one audit filter
 		// covering both, while the action name distinguishes them.
 		return "kubernetes_cluster"
+	case "KubernetesJobTemplateService":
+		return "kubernetes_job_template"
 	default:
 		return ""
 	}
@@ -546,6 +551,9 @@ func auditResourceID(msg any) string {
 	type registrarConfirmationID interface{ GetConfirmationId() string }
 	type registrarAccountID interface{ GetRegistrarAccountId() string }
 	type objectStorageBucketID interface{ GetObjectStorageBucketId() string }
+	type jobTemplate interface {
+		GetTemplate() *pb.KubernetesJobTemplate
+	}
 
 	if m, ok := msg.(monitorID); ok && m.GetMonitorId() != "" {
 		return m.GetMonitorId()
@@ -587,6 +595,9 @@ func auditResourceID(msg any) string {
 	}
 	if m, ok := msg.(objectStorageBucketID); ok && m.GetObjectStorageBucketId() != "" {
 		return m.GetObjectStorageBucketId()
+	}
+	if m, ok := msg.(jobTemplate); ok && m.GetTemplate().GetId() != "" {
+		return m.GetTemplate().GetId()
 	}
 	if m, ok := msg.(tokenID); ok && m.GetTokenId() != "" {
 		return m.GetTokenId()

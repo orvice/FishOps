@@ -19,6 +19,8 @@ const (
 	getResourceToolName   = "k8s_get_resource"
 	listEventsToolName    = "k8s_list_events"
 	getPodLogsToolName    = "k8s_get_pod_logs"
+
+	getServiceEndpointsToolName = "k8s_get_service_endpoints"
 )
 
 // registerKubernetesReadTools adds the read tools. They are registered whenever
@@ -32,15 +34,19 @@ func (t *tools) registerKubernetesReadTools(srv *mcp.Server) {
 	addServiceAuditedTool(srv, &mcp.Tool{
 		Name: listResourcesToolName,
 		Description: "List Kubernetes resources of one kind in one cluster. kind must be one of: Namespace, Node, Deployment, " +
-			"StatefulSet, DaemonSet, Job, CronJob, Pod, Service, Ingress. namespace is required for namespaced kinds and must be " +
+			"StatefulSet, DaemonSet, Job, CronJob, Pod, Service, Ingress, PersistentVolumeClaim. namespace is required for namespaced kinds and must be " +
 			"omitted for Namespace and Node. Returns identifying metadata plus a short status summary; use " + getResourceToolName + " for detail.",
 	}, t.listK8sResources)
 
 	addServiceAuditedTool(srv, &mcp.Tool{
 		Name: getResourceToolName,
 		Description: "Get one Kubernetes resource's detail: containers and images, replica and rollout progress for workloads, " +
-			"pod phase and conditions, service ports, ingress rules and TLS references, or node capacity and conditions. " +
-			"For a workload the response also includes its related pods, so a failing Deployment can be traced to its pods directly. " +
+			"pod phase and conditions, service ports, ingress rules and TLS references, volume claim binding, or node capacity and conditions. " +
+			"For a workload the response also includes its related pods, so a failing Deployment can be traced to its pods directly; " +
+			"for a volume claim it includes the pods that mount it. volume_claims lists the claims a workload or pod uses and whether " +
+			"each mount is read-only. " +
+			"To follow a rollout, poll workload.rollout_status until it is complete or failed: it stays in_progress while " +
+			"observed_generation trails summary.generation. A pod's reason says why it is stuck, such as CrashLoopBackOff. " +
 			"Secret contents are never returned.",
 	}, t.getK8sResource)
 
@@ -58,13 +64,20 @@ func (t *tools) registerKubernetesReadTools(srv *mcp.Server) {
 			"what a crash loop needs; it fails clearly when no previous run exists. tail_lines defaults to 200 and is capped at 2000; " +
 			"content is capped at 1 MiB and the response reports whether it was truncated.",
 	}, t.getK8sPodLogs)
+
+	addServiceAuditedTool(srv, &mcp.Tool{
+		Name: getServiceEndpointsToolName,
+		Description: "Summarise a Service's EndpointSlices: how many endpoints are ready and not ready, the ports they serve, and the " +
+			"pod behind each one, with the endpoints that are not ready first. Zero ready endpoints means the Service has nowhere to " +
+			"send traffic. At most 100 endpoints are listed; the counts cover all of them.",
+	}, t.getK8sServiceEndpoints)
 }
 
 // ---- k8s_list_resources ----
 
 type listK8sResourcesInput struct {
 	ClusterID string `json:"cluster_id" jsonschema:"the kubernetes cluster id; required"`
-	Kind      string `json:"kind" jsonschema:"resource kind: Namespace, Node, Deployment, StatefulSet, DaemonSet, Job, CronJob, Pod, Service or Ingress"`
+	Kind      string `json:"kind" jsonschema:"resource kind: Namespace, Node, Deployment, StatefulSet, DaemonSet, Job, CronJob, Pod, Service, Ingress or PersistentVolumeClaim"`
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace for namespaced kinds; must be empty for Namespace and Node"`
 	PageSize  uint32 `json:"page_size,omitempty" jsonschema:"max results to return, 1-200, defaults to 50"`
 	PageToken string `json:"page_token,omitempty" jsonschema:"opaque token from a previous response to fetch the next page"`
@@ -82,6 +95,7 @@ type k8sSummaryOutput struct {
 	Status          string            `json:"status,omitempty"`
 	Images          []string          `json:"images,omitempty"`
 	NodeName        string            `json:"node_name,omitempty"`
+	Reason          string            `json:"reason,omitempty"`
 }
 
 type listK8sResourcesOutput struct {
@@ -114,7 +128,7 @@ func (t *tools) listK8sResources(ctx context.Context, _ *mcp.CallToolRequest, in
 
 type getK8sResourceInput struct {
 	ClusterID string `json:"cluster_id" jsonschema:"the kubernetes cluster id; required"`
-	Kind      string `json:"kind" jsonschema:"resource kind: Namespace, Node, Deployment, StatefulSet, DaemonSet, Job, CronJob, Pod, Service or Ingress"`
+	Kind      string `json:"kind" jsonschema:"resource kind: Namespace, Node, Deployment, StatefulSet, DaemonSet, Job, CronJob, Pod, Service, Ingress or PersistentVolumeClaim"`
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace for namespaced kinds; must be empty for Namespace and Node"`
 	Name      string `json:"name" jsonschema:"the resource name"`
 }
@@ -132,7 +146,10 @@ type k8sResourceOutput struct {
 	Namespace   *k8sNamespaceOutput `json:"namespace_info,omitempty"`
 	Job         *k8sJobOutput       `json:"job,omitempty"`
 	CronJob     *k8sCronJobOutput   `json:"cron_job,omitempty"`
-	RelatedPods []k8sSummaryOutput  `json:"related_pods,omitempty"`
+
+	PersistentVolumeClaim *k8sVolumeClaimDetailOutput `json:"persistent_volume_claim,omitempty"`
+
+	RelatedPods []k8sSummaryOutput `json:"related_pods,omitempty"`
 }
 
 type k8sContainerOutput struct {
@@ -154,27 +171,60 @@ type k8sWorkloadOutput struct {
 	Selector          string               `json:"selector,omitempty"`
 	RolloutStatus     string               `json:"rollout_status,omitempty"`
 	RestartedAt       string               `json:"restarted_at,omitempty"`
+
+	ObservedGeneration int64                  `json:"observed_generation,omitempty"`
+	Conditions         []k8sConditionOutput   `json:"conditions,omitempty"`
+	VolumeClaims       []k8sVolumeClaimOutput `json:"volume_claims,omitempty"`
 }
 
-type k8sPodConditionOutput struct {
+type k8sConditionOutput struct {
 	Type    string `json:"type"`
 	Status  string `json:"status"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
+type k8sVolumeClaimOutput struct {
+	VolumeName string `json:"volume_name"`
+	ClaimName  string `json:"claim_name"`
+	// Generated means claim_name is a pattern: each pod has its own claim.
+	Generated bool                   `json:"generated,omitempty"`
+	ReadOnly  bool                   `json:"read_only"`
+	Mounts    []k8sVolumeMountOutput `json:"mounts,omitempty"`
+}
+
+type k8sVolumeMountOutput struct {
+	Container string `json:"container"`
+	MountPath string `json:"mount_path"`
+	SubPath   string `json:"sub_path,omitempty"`
+	ReadOnly  bool   `json:"read_only"`
+	Device    bool   `json:"device,omitempty"`
+}
+
+type k8sVolumeClaimDetailOutput struct {
+	Phase            string               `json:"phase,omitempty"`
+	StorageClass     string               `json:"storage_class,omitempty"`
+	VolumeName       string               `json:"volume_name,omitempty"`
+	VolumeMode       string               `json:"volume_mode,omitempty"`
+	AccessModes      []string             `json:"access_modes,omitempty"`
+	RequestedStorage string               `json:"requested_storage,omitempty"`
+	CapacityStorage  string               `json:"capacity_storage,omitempty"`
+	Conditions       []k8sConditionOutput `json:"conditions,omitempty"`
+}
+
 type k8sPodOutput struct {
-	Phase          string                  `json:"phase,omitempty"`
-	NodeName       string                  `json:"node_name,omitempty"`
-	PodIP          string                  `json:"pod_ip,omitempty"`
-	HostIP         string                  `json:"host_ip,omitempty"`
-	Containers     []k8sContainerOutput    `json:"containers,omitempty"`
-	InitContainers []k8sContainerOutput    `json:"init_containers,omitempty"`
-	Conditions     []k8sPodConditionOutput `json:"conditions,omitempty"`
-	QOSClass       string                  `json:"qos_class,omitempty"`
-	RestartCount   int32                   `json:"restart_count"`
-	OwnerKind      string                  `json:"owner_kind,omitempty"`
-	OwnerName      string                  `json:"owner_name,omitempty"`
+	Phase          string                 `json:"phase,omitempty"`
+	NodeName       string                 `json:"node_name,omitempty"`
+	PodIP          string                 `json:"pod_ip,omitempty"`
+	HostIP         string                 `json:"host_ip,omitempty"`
+	Containers     []k8sContainerOutput   `json:"containers,omitempty"`
+	InitContainers []k8sContainerOutput   `json:"init_containers,omitempty"`
+	Conditions     []k8sConditionOutput   `json:"conditions,omitempty"`
+	QOSClass       string                 `json:"qos_class,omitempty"`
+	RestartCount   int32                  `json:"restart_count"`
+	OwnerKind      string                 `json:"owner_kind,omitempty"`
+	OwnerName      string                 `json:"owner_name,omitempty"`
+	VolumeClaims   []k8sVolumeClaimOutput `json:"volume_claims,omitempty"`
 }
 
 type k8sServicePortOutput struct {
@@ -223,29 +273,22 @@ type k8sIngressOutput struct {
 	LoadBalancerIngress []string               `json:"load_balancer_ingress,omitempty"`
 }
 
-type k8sNodeConditionOutput struct {
-	Type    string `json:"type"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-
 type k8sNodeAddressOutput struct {
 	Type    string `json:"type"`
 	Address string `json:"address"`
 }
 
 type k8sNodeOutput struct {
-	Ready            bool                     `json:"ready"`
-	KubeletVersion   string                   `json:"kubelet_version,omitempty"`
-	OSImage          string                   `json:"os_image,omitempty"`
-	ContainerRuntime string                   `json:"container_runtime,omitempty"`
-	Conditions       []k8sNodeConditionOutput `json:"conditions,omitempty"`
-	Addresses        []k8sNodeAddressOutput   `json:"addresses,omitempty"`
-	CapacityCPU      string                   `json:"capacity_cpu,omitempty"`
-	CapacityMemory   string                   `json:"capacity_memory,omitempty"`
-	CapacityPods     string                   `json:"capacity_pods,omitempty"`
-	Unschedulable    bool                     `json:"unschedulable"`
+	Ready            bool                   `json:"ready"`
+	KubeletVersion   string                 `json:"kubelet_version,omitempty"`
+	OSImage          string                 `json:"os_image,omitempty"`
+	ContainerRuntime string                 `json:"container_runtime,omitempty"`
+	Conditions       []k8sConditionOutput   `json:"conditions,omitempty"`
+	Addresses        []k8sNodeAddressOutput `json:"addresses,omitempty"`
+	CapacityCPU      string                 `json:"capacity_cpu,omitempty"`
+	CapacityMemory   string                 `json:"capacity_memory,omitempty"`
+	CapacityPods     string                 `json:"capacity_pods,omitempty"`
+	Unschedulable    bool                   `json:"unschedulable"`
 }
 
 type k8sNamespaceOutput struct {
@@ -385,6 +428,67 @@ func (t *tools) getK8sPodLogs(ctx context.Context, _ *mcp.CallToolRequest, in ge
 	}, nil
 }
 
+// ---- k8s_get_service_endpoints ----
+
+type getK8sServiceEndpointsInput struct {
+	ClusterID string `json:"cluster_id" jsonschema:"the kubernetes cluster id; required"`
+	Namespace string `json:"namespace" jsonschema:"the service's namespace; required"`
+	Name      string `json:"name" jsonschema:"the service name"`
+}
+
+type k8sServiceEndpointsOutput struct {
+	ServiceName string                  `json:"service_name"`
+	ServiceType string                  `json:"service_type,omitempty"`
+	Slices      int                     `json:"slices"`
+	Ready       int                     `json:"ready"`
+	NotReady    int                     `json:"not_ready"`
+	Ports       []k8sEndpointPortOutput `json:"ports,omitempty"`
+	Endpoints   []k8sEndpointOutput     `json:"endpoints,omitempty"`
+	Truncated   bool                    `json:"truncated,omitempty"`
+}
+
+type k8sEndpointPortOutput struct {
+	Name     string `json:"name,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
+	Port     int32  `json:"port,omitempty"`
+}
+
+type k8sEndpointOutput struct {
+	Addresses   []string `json:"addresses,omitempty"`
+	Ready       bool     `json:"ready"`
+	Serving     bool     `json:"serving"`
+	Terminating bool     `json:"terminating"`
+	TargetKind  string   `json:"target_kind,omitempty"`
+	TargetName  string   `json:"target_name,omitempty"`
+	NodeName    string   `json:"node_name,omitempty"`
+}
+
+func (t *tools) getK8sServiceEndpoints(ctx context.Context, _ *mcp.CallToolRequest, in getK8sServiceEndpointsInput) (*mcp.CallToolResult, k8sServiceEndpointsOutput, error) {
+	endpoints, err := t.kubernetes.GetServiceEndpoints(ctx, mcpK8sPrincipal(ctx), k8s.GetServiceEndpointsInput{
+		ClusterID: in.ClusterID,
+		Namespace: in.Namespace,
+		Name:      in.Name,
+	})
+	if err != nil {
+		return nil, k8sServiceEndpointsOutput{}, mapK8sError(err)
+	}
+	out := k8sServiceEndpointsOutput{
+		ServiceName: endpoints.ServiceName,
+		ServiceType: endpoints.ServiceType,
+		Slices:      endpoints.Slices,
+		Ready:       endpoints.Ready,
+		NotReady:    endpoints.NotReady,
+		Truncated:   endpoints.Truncated,
+	}
+	for _, port := range endpoints.Ports {
+		out.Ports = append(out.Ports, k8sEndpointPortOutput(port))
+	}
+	for _, endpoint := range endpoints.Endpoints {
+		out.Endpoints = append(out.Endpoints, k8sEndpointOutput(endpoint))
+	}
+	return nil, out, nil
+}
+
 // ---- conversions ----
 
 func summaryToOutput(summary k8s.ResourceSummary) k8sSummaryOutput {
@@ -400,6 +504,7 @@ func summaryToOutput(summary k8s.ResourceSummary) k8sSummaryOutput {
 		Status:          summary.Status,
 		Images:          summary.Images,
 		NodeName:        summary.NodeName,
+		Reason:          summary.Reason,
 	}
 }
 
@@ -422,6 +527,10 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			Selector:          resource.Workload.Selector,
 			RolloutStatus:     resource.Workload.RolloutStatus,
 			RestartedAt:       resource.Workload.RestartedAt,
+
+			ObservedGeneration: resource.Workload.ObservedGeneration,
+			Conditions:         conditionsToOutput(resource.Workload.Conditions),
+			VolumeClaims:       volumeClaimsToOutput(resource.Workload.VolumeClaims),
 		}
 	}
 	if resource.Pod != nil {
@@ -437,6 +546,7 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			RestartCount:   resource.Pod.RestartCount,
 			OwnerKind:      resource.Pod.OwnerKind,
 			OwnerName:      resource.Pod.OwnerName,
+			VolumeClaims:   volumeClaimsToOutput(resource.Pod.VolumeClaims),
 		}
 	}
 	if resource.Service != nil {
@@ -489,11 +599,7 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			CapacityMemory:   resource.Node.CapacityMemory,
 			CapacityPods:     resource.Node.CapacityPods,
 			Unschedulable:    resource.Node.Unschedulable,
-		}
-		for _, condition := range resource.Node.Conditions {
-			out.Node.Conditions = append(out.Node.Conditions, k8sNodeConditionOutput{
-				Type: condition.Type, Status: condition.Status, Reason: condition.Reason, Message: condition.Message,
-			})
+			Conditions:       conditionsToOutput(resource.Node.Conditions),
 		}
 		for _, address := range resource.Node.Addresses {
 			out.Node.Addresses = append(out.Node.Addresses, k8sNodeAddressOutput{Type: address.Type, Address: address.Address})
@@ -523,6 +629,43 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			Active:            resource.CronJob.Active,
 		}
 	}
+	if claim := resource.PersistentVolumeClaim; claim != nil {
+		out.PersistentVolumeClaim = &k8sVolumeClaimDetailOutput{
+			Phase:            claim.Phase,
+			StorageClass:     claim.StorageClass,
+			VolumeName:       claim.VolumeName,
+			VolumeMode:       claim.VolumeMode,
+			AccessModes:      claim.AccessModes,
+			RequestedStorage: claim.RequestedStorage,
+			CapacityStorage:  claim.CapacityStorage,
+			Conditions:       conditionsToOutput(claim.Conditions),
+		}
+	}
+	return out
+}
+
+func conditionsToOutput(conditions []k8s.Condition) []k8sConditionOutput {
+	var out []k8sConditionOutput
+	for _, c := range conditions {
+		out = append(out, k8sConditionOutput{Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message})
+	}
+	return out
+}
+
+func volumeClaimsToOutput(claims []k8s.VolumeClaim) []k8sVolumeClaimOutput {
+	var out []k8sVolumeClaimOutput
+	for _, claim := range claims {
+		view := k8sVolumeClaimOutput{
+			VolumeName: claim.VolumeName, ClaimName: claim.ClaimName, Generated: claim.Generated, ReadOnly: claim.ReadOnly,
+		}
+		for _, mount := range claim.Mounts {
+			view.Mounts = append(view.Mounts, k8sVolumeMountOutput{
+				Container: mount.Container, MountPath: mount.MountPath, SubPath: mount.SubPath,
+				ReadOnly: mount.ReadOnly, Device: mount.Device,
+			})
+		}
+		out = append(out, view)
+	}
 	return out
 }
 
@@ -535,19 +678,6 @@ func containersToOutput(containers []k8s.Container) []k8sContainerOutput {
 		out = append(out, k8sContainerOutput{
 			Name: container.Name, Image: container.Image, Ready: container.Ready,
 			RestartCount: container.RestartCount, State: container.State, Reason: container.Reason,
-		})
-	}
-	return out
-}
-
-func conditionsToOutput(conditions []k8s.PodCondition) []k8sPodConditionOutput {
-	if len(conditions) == 0 {
-		return nil
-	}
-	out := make([]k8sPodConditionOutput, 0, len(conditions))
-	for _, condition := range conditions {
-		out = append(out, k8sPodConditionOutput{
-			Type: condition.Type, Status: condition.Status, Reason: condition.Reason, Message: condition.Message,
 		})
 	}
 	return out

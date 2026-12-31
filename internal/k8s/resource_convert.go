@@ -51,11 +51,13 @@ func nodeResource(obj *corev1.Node) Resource {
 		OSImage:          obj.Status.NodeInfo.OSImage,
 		ContainerRuntime: obj.Status.NodeInfo.ContainerRuntimeVersion,
 		Unschedulable:    obj.Spec.Unschedulable,
-		Conditions:       nodeConditions(obj.Status.Conditions),
-		Addresses:        nodeAddresses(obj.Status.Addresses),
-		CapacityCPU:      obj.Status.Capacity.Cpu().String(),
-		CapacityMemory:   obj.Status.Capacity.Memory().String(),
-		CapacityPods:     obj.Status.Capacity.Pods().String(),
+		Conditions: conditions(obj.Status.Conditions, func(c corev1.NodeCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		Addresses:      nodeAddresses(obj.Status.Addresses),
+		CapacityCPU:    obj.Status.Capacity.Cpu().String(),
+		CapacityMemory: obj.Status.Capacity.Memory().String(),
+		CapacityPods:   obj.Status.Capacity.Pods().String(),
 	}
 	return Resource{
 		Summary:     nodeSummary(obj),
@@ -81,22 +83,6 @@ func nodeReady(obj *corev1.Node) bool {
 		}
 	}
 	return false
-}
-
-func nodeConditions(conditions []corev1.NodeCondition) []NodeCondition {
-	if len(conditions) == 0 {
-		return nil
-	}
-	out := make([]NodeCondition, 0, len(conditions))
-	for _, condition := range conditions {
-		out = append(out, NodeCondition{
-			Type:    string(condition.Type),
-			Status:  string(condition.Status),
-			Reason:  condition.Reason,
-			Message: condition.Message,
-		})
-	}
-	return out
 }
 
 func nodeAddresses(addresses []corev1.NodeAddress) []NodeAddress {
@@ -140,8 +126,14 @@ func deploymentResource(obj *appsv1.Deployment) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedReplicas,
 		Strategy:          string(obj.Spec.Strategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(desired, obj.Status.UpdatedReplicas, obj.Status.ReadyReplicas, obj.Status.AvailableReplicas),
+		RolloutStatus:     deploymentRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions: conditions(obj.Status.Conditions, func(c appsv1.DeploymentCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		VolumeClaims: volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return Resource{
 		Summary:     deploymentSummary(obj),
@@ -176,8 +168,14 @@ func statefulSetResource(obj *appsv1.StatefulSet) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedReplicas,
 		Strategy:          string(obj.Spec.UpdateStrategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(desired, obj.Status.UpdatedReplicas, obj.Status.ReadyReplicas, obj.Status.AvailableReplicas),
+		RolloutStatus:     statefulSetRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions: conditions(obj.Status.Conditions, func(c appsv1.StatefulSetCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		VolumeClaims: statefulSetVolumeClaims(obj),
 	}
 	return Resource{
 		Summary:     statefulSetSummary(obj),
@@ -204,8 +202,14 @@ func daemonSetResource(obj *appsv1.DaemonSet) Resource {
 		UpdatedReplicas:   obj.Status.UpdatedNumberScheduled,
 		Strategy:          string(obj.Spec.UpdateStrategy.Type),
 		Selector:          selectorString(obj.Spec.Selector),
-		RolloutStatus:     rolloutStatus(obj.Status.DesiredNumberScheduled, obj.Status.UpdatedNumberScheduled, obj.Status.NumberReady, obj.Status.NumberAvailable),
+		RolloutStatus:     daemonSetRollout(obj),
 		RestartedAt:       obj.Spec.Template.Annotations[restartedAtAnnotation],
+
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions: conditions(obj.Status.Conditions, func(c appsv1.DaemonSetCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		VolumeClaims: volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return Resource{
 		Summary:     daemonSetSummary(obj),
@@ -261,6 +265,10 @@ func jobResource(obj *batchv1.Job) Resource {
 		UpdatedReplicas:   obj.Status.Active,
 		Selector:          selectorString(obj.Spec.Selector),
 		RolloutStatus:     jobRolloutStatus(obj),
+		Conditions: conditions(obj.Status.Conditions, func(c batchv1.JobCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		VolumeClaims: volumeClaims(obj.Spec.Template.Spec, "{pod}"),
 	}
 	return resource
 }
@@ -318,6 +326,7 @@ func cronJobResource(obj *batchv1.CronJob) Resource {
 		ReadyReplicas:   int32(len(obj.Status.Active)),
 		Selector:        selectorString(obj.Spec.JobTemplate.Spec.Selector),
 		RolloutStatus:   "unknown",
+		VolumeClaims:    volumeClaims(obj.Spec.JobTemplate.Spec.Template.Spec, "{pod}"),
 	}
 	return resource
 }
@@ -328,6 +337,7 @@ func podSummary(obj *corev1.Pod) ResourceSummary {
 	summary := summaryBase(KindPod, obj.ObjectMeta)
 	summary.Status = podStatus(obj)
 	summary.NodeName = obj.Spec.NodeName
+	summary.Reason = podProblem(obj)
 	summary.Images = imagesFromContainers(containersFromStatuses(obj.Status.ContainerStatuses))
 	if len(summary.Images) == 0 {
 		summary.Images = imagesFromContainers(containersFromSpec(obj.Spec.Containers))
@@ -368,11 +378,14 @@ func podResource(obj *corev1.Pod) Resource {
 		HostIP:         obj.Status.HostIP,
 		Containers:     containersFromStatuses(obj.Status.ContainerStatuses),
 		InitContainers: containersFromStatuses(obj.Status.InitContainerStatuses),
-		Conditions:     podConditions(obj.Status.Conditions),
-		QOSClass:       string(obj.Status.QOSClass),
-		RestartCount:   restarts,
-		OwnerKind:      ownerKind,
-		OwnerName:      ownerName,
+		Conditions: conditions(obj.Status.Conditions, func(c corev1.PodCondition) Condition {
+			return condition(c.Type, c.Status, c.Reason, c.Message)
+		}),
+		QOSClass:     string(obj.Status.QOSClass),
+		RestartCount: restarts,
+		OwnerKind:    ownerKind,
+		OwnerName:    ownerName,
+		VolumeClaims: volumeClaims(obj.Spec, obj.Name),
 	}
 	// A pod whose statuses have not been published yet still declares containers
 	// in its spec; showing them is better than an empty container list.
@@ -387,22 +400,6 @@ func podResource(obj *corev1.Pod) Resource {
 		Annotations: filterAnnotations(obj.Annotations),
 		Pod:         detail,
 	}
-}
-
-func podConditions(conditions []corev1.PodCondition) []PodCondition {
-	if len(conditions) == 0 {
-		return nil
-	}
-	out := make([]PodCondition, 0, len(conditions))
-	for _, condition := range conditions {
-		out = append(out, PodCondition{
-			Type:    string(condition.Type),
-			Status:  string(condition.Status),
-			Reason:  condition.Reason,
-			Message: condition.Message,
-		})
-	}
-	return out
 }
 
 // primaryOwner returns the first controller owner reference, which is the

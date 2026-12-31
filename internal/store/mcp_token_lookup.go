@@ -90,36 +90,33 @@ func validMcpTokenK8sPermission(value string) bool {
 	}
 }
 
-// UpdateMcpTokenK8sAccess sets a token's Kubernetes permission and cluster
-// allowlist. Both are replaced together: granting a permission while leaving a
-// stale cluster list, or vice versa, would leave the token in a state an operator
-// did not intend.
+// McpTokenK8sAccess is a token's whole Kubernetes grant.
+type McpTokenK8sAccess struct {
+	// Permission must be one of none/read/write/exec.
+	Permission string
+	// Clusters is the cluster allowlist. Empty means no clusters, never a wildcard.
+	Clusters []string
+	// JobTemplates is the Job template allowlist. Empty means no templates.
+	JobTemplates []string
+}
+
+// UpdateMcpTokenK8sAccess replaces a token's Kubernetes grant. Every part is
+// replaced together: granting a permission while leaving a stale list, or vice
+// versa, would leave the token in a state an operator did not intend.
 //
-// permission must be one of none/read/write/exec. clusters is trimmed and
-// de-duplicated; an empty list is stored as "no clusters", never as a wildcard.
-func (s *MongoStore) UpdateMcpTokenK8sAccess(ctx context.Context, id, permission string, clusters []string) (McpToken, error) {
-	permission = strings.ToLower(strings.TrimSpace(permission))
-	if !validMcpTokenK8sPermission(permission) {
+// The lists are trimmed and de-duplicated.
+func (s *MongoStore) UpdateMcpTokenK8sAccess(ctx context.Context, id string, access McpTokenK8sAccess) (McpToken, error) {
+	access.Permission = strings.ToLower(strings.TrimSpace(access.Permission))
+	if !validMcpTokenK8sPermission(access.Permission) {
 		return McpToken{}, ErrMcpTokenK8sPermissionInvalid
 	}
-	normalized := make([]string, 0, len(clusters))
-	seen := make(map[string]struct{}, len(clusters))
-	for _, c := range clusters {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, dup := seen[c]; dup {
-			continue
-		}
-		seen[c] = struct{}{}
-		normalized = append(normalized, c)
-	}
+	access.Clusters = NormalizeAllowlist(access.Clusters)
+	access.JobTemplates = NormalizeAllowlist(access.JobTemplates)
 
 	res := s.mcpTokens().FindOneAndUpdate(
 		ctx,
 		bson.M{"id": id},
-		buildK8sAccessUpdate(permission, normalized),
+		buildK8sAccessUpdate(access),
 		k8sAccessFindOneAndUpdateOptions(),
 	)
 	if err := res.Err(); err != nil {
@@ -150,16 +147,44 @@ func k8sAccessFindOneAndUpdateOptions() *options.FindOneAndUpdateOptionsBuilder 
 	return options.FindOneAndUpdate().SetReturnDocument(options.After)
 }
 
-// buildK8sAccessUpdate builds the $set/$unset pair. An empty allowlist is unset
-// rather than stored as an empty array so a later read cannot distinguish it from
-// a historical document — both mean "no clusters", which is the safe reading.
-func buildK8sAccessUpdate(permission string, clusters []string) bson.M {
-	set := bson.M{"k8s_permission": permission}
-	update := bson.M{"$set": set}
-	if len(clusters) == 0 {
-		update["$unset"] = bson.M{"allowed_clusters": ""}
-		return update
+// buildK8sAccessUpdate builds the $set/$unset pair. An empty list is unset rather
+// than stored as an empty array so a later read cannot distinguish it from a
+// historical document — both mean "nothing granted", which is the safe reading.
+func buildK8sAccessUpdate(access McpTokenK8sAccess) bson.M {
+	set := bson.M{"k8s_permission": access.Permission}
+	unset := bson.M{}
+	for field, values := range map[string][]string{
+		"allowed_clusters":      access.Clusters,
+		"allowed_job_templates": access.JobTemplates,
+	} {
+		if len(values) == 0 {
+			unset[field] = ""
+		} else {
+			set[field] = values
+		}
 	}
-	set["allowed_clusters"] = clusters
+	update := bson.M{"$set": set}
+	if len(unset) > 0 {
+		update["$unset"] = unset
+	}
 	return update
+}
+
+// NormalizeAllowlist trims a grant list and drops blank and repeated entries,
+// keeping the order. A list that becomes empty is nil, which grants nothing.
+func NormalizeAllowlist(values []string) []string {
+	var out []string
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, dup := seen[value]; dup {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
 }

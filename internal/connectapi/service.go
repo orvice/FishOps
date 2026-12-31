@@ -49,6 +49,9 @@ type Service struct {
 	// in the same way: without it every management procedure fails closed rather
 	// than reporting an empty cluster list.
 	kubernetesClusters *k8s.ClusterManager
+	// kubernetesJobTemplates backs the admin KubernetesJobTemplateService and checks
+	// the templates granted to MCP tokens. Without it both fail closed.
+	kubernetesJobTemplates *k8s.JobTemplateManager
 	// ipRotationPolicySvc backs the IPRotationPolicyService. It is nil when the
 	// automation surface is switched off (ip_rotation_policy.disabled or no
 	// executor), in which case every procedure answers failed_precondition rather
@@ -96,6 +99,12 @@ func WithKubernetes(svc *k8s.Service) Option {
 // accidentally widening access.
 func WithKubernetesClusterManager(manager *k8s.ClusterManager) Option {
 	return func(s *Service) { s.kubernetesClusters = manager }
+}
+
+// WithKubernetesJobTemplates attaches the Job template manager, enabling the admin
+// KubernetesJobTemplateService handlers.
+func WithKubernetesJobTemplates(manager *k8s.JobTemplateManager) Option {
+	return func(s *Service) { s.kubernetesJobTemplates = manager }
 }
 
 // WithRegistrar attaches the registrar nameserver-delegation manager, enabling
@@ -231,6 +240,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// requiresAdmin arm rejects every non-admin role, and the domain manager
 	// repeats the check so a second entrypoint cannot forget it.
 	mux.Handle(neolinev1connect.NewKubernetesClusterServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewKubernetesJobTemplateServiceHandler(svc, handlerOpts))
 
 	certDistSvc := &ServerCertService{parent: svc}
 	certDistOpts := connect.WithInterceptors(

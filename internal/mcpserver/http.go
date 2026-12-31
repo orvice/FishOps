@@ -36,6 +36,7 @@ const (
 	// cannot ask for a permission it was not granted.
 	contextK8sPermissionKey = "mcp_k8s_permission"
 	contextK8sClustersKey   = "mcp_k8s_clusters"
+	contextK8sTemplatesKey  = "mcp_k8s_job_templates"
 )
 
 type mcpContextKey string
@@ -47,6 +48,7 @@ const (
 	mcpContextTokenNameKey   mcpContextKey = "mcp_token_name"
 	mcpContextK8sPermKey     mcpContextKey = "mcp_k8s_permission"
 	mcpContextK8sClustersKey mcpContextKey = "mcp_k8s_clusters"
+	mcpContextK8sTemplateKey mcpContextKey = "mcp_k8s_job_templates"
 )
 
 // ipRefreshHeaderName carries the independent operational credential that
@@ -136,6 +138,7 @@ func authRequired(st store.Store) gin.HandlerFunc {
 					}
 					c.Set(contextK8sPermissionKey, string(k8s.McpTokenPermission(identity.K8sPermission)))
 					c.Set(contextK8sClustersKey, identity.AllowedClusters)
+					c.Set(contextK8sTemplatesKey, identity.AllowedJobTemplates)
 				}
 				// The token id backs the per-token IP refresh grant. It is resolved
 				// through its own narrow capability so a backend that only offers
@@ -211,6 +214,9 @@ func attachMCPContext(c *gin.Context) {
 	}
 	if value, ok := c.Get(contextK8sClustersKey); ok {
 		ctx = context.WithValue(ctx, mcpContextK8sClustersKey, value)
+	}
+	if value, ok := c.Get(contextK8sTemplatesKey); ok {
+		ctx = context.WithValue(ctx, mcpContextK8sTemplateKey, value)
 	}
 	// The independent refresh credential is deliberately NOT copied into the
 	// context: the tool reads it from the request headers and compares it in

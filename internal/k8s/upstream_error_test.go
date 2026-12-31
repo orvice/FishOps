@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -77,6 +78,11 @@ func TestClassifyUpstreamErrorCollapsesRuntimeFailures(t *testing.T) {
 		{
 			name: "dns failure",
 			err:  &net.DNSError{Err: "no such host", Name: leakMarker},
+			want: ErrClusterAPIUnavailable,
+		},
+		{
+			name: "answer cut off",
+			err:  fmt.Errorf("reading %s: %w", leakMarker, io.ErrUnexpectedEOF),
 			want: ErrClusterAPIUnavailable,
 		},
 		{

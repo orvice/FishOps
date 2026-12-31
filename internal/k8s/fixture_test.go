@@ -3,6 +3,7 @@ package k8s
 import (
 	"testing"
 
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -15,7 +16,7 @@ import (
 
 // The dual-cluster fixture.
 //
-// Both clusters hold the SAME namespace and the SAME ten resource names, with
+// Both clusters hold the SAME namespace and the SAME resource names, with
 // different content in each. A request that reached the wrong cluster therefore
 // returns a different image, a different node, a different event and different
 // log text — a mix-up cannot pass as a success.
@@ -50,7 +51,7 @@ func newDualClusterFixture(t *testing.T) *dualClusterFixture {
 	return &dualClusterFixture{air: air, tiger: tiger, reg: reg}
 }
 
-// populateCluster installs all ten kinds into one fake cluster. The cluster's
+// populateCluster installs every kind into one fake cluster. The cluster's
 // name is baked into every value that a test asserts on, so the assertions double
 // as a cluster-identity check.
 func populateCluster(c *fakeCluster) {
@@ -251,6 +252,11 @@ func populateCluster(c *fakeCluster) {
 	}
 	c.addObject(listPath(KindIngress, fixtureNamespace), listEnvelope("Ingress", "networking.k8s.io/v1", []any{ingress}))
 	c.addObject(objectPath(KindIngress, fixtureNamespace, fixtureApp), ingress)
+
+	// ---- PersistentVolumeClaim and EndpointSlice ----
+	for path, object := range k8stest.StorageObjects(name, fixtureNamespace, fixtureApp) {
+		c.addObject(path, object)
+	}
 
 	// ---- Events ----
 	// One event per cluster, matched to the Deployment by involved object. The
