@@ -168,9 +168,10 @@ func (h *accHarness) buildWebhook() {
 	h.sinkSlot = bootstrap.NewWakeupSinkSlot()
 	h.processor = grafanawebhook.NewProcessor(
 		h.alerts,
-		grafanawebhook.NewNormalizer(accSourceID, grafanawebhook.WithMapper(
-			grafanawebhook.NewMapper(h.alerts, h.alerts),
-		)),
+		grafanawebhook.NewNormalizer(accSourceID,
+			grafanawebhook.WithClock(accClock(h.now)),
+			grafanawebhook.WithMapper(grafanawebhook.NewMapper(h.alerts, h.alerts)),
+		),
 		grafanawebhook.WithProcessorClock(accClock(h.now)),
 		grafanawebhook.WithProcessorSink(h.sinkSlot),
 	)

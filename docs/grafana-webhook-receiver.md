@@ -48,7 +48,7 @@
 内置识别规则（默认始终生效，扩展白名单只能追加、不能移除）：
 
 - 告警名 `DatasourceNoData` → `no_data`；`DatasourceError` → `collection_error`（大小写不敏感）。
-- 标签 `grafana_state_reason=nodata` → `no_data`；`=error` → `collection_error`。
+- `grafana_state_reason` 含 `NoData` → `no_data`；含 `Error` → `collection_error`。标签和注解都检查，也识别 `NoData, KeepLast` 这类组合值。Grafana 把它写在**注解**里：规则的「No Data / Error」处理设为 Alerting 或 Keep Last State 时，告警名仍是规则名、`status` 仍是 `firing`，只有这条注解能说明是断采。
 - 标签或注解中出现 `[no value]` 占位符 → `no_data`。
 - 原始状态 `no_data` / `nodata` → `no_data`；`error` → `collection_error`。
 
