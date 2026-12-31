@@ -2,7 +2,6 @@ package k8s
 
 import (
 	appsv1 "k8s.io/api/apps/v1"
-	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -113,34 +112,15 @@ func podProblem(pod *corev1.Pod) string {
 	return ""
 }
 
-func deploymentConditions(conditions []appsv1.DeploymentCondition) []Condition {
+// conditions reduces a kind's own condition type to the shared view.
+func conditions[T any](in []T, view func(T) Condition) []Condition {
 	var out []Condition
-	for _, c := range conditions {
-		out = append(out, Condition{Type: string(c.Type), Status: string(c.Status), Reason: c.Reason, Message: c.Message})
+	for _, c := range in {
+		out = append(out, view(c))
 	}
 	return out
 }
 
-func statefulSetConditions(conditions []appsv1.StatefulSetCondition) []Condition {
-	var out []Condition
-	for _, c := range conditions {
-		out = append(out, Condition{Type: string(c.Type), Status: string(c.Status), Reason: c.Reason, Message: c.Message})
-	}
-	return out
-}
-
-func daemonSetConditions(conditions []appsv1.DaemonSetCondition) []Condition {
-	var out []Condition
-	for _, c := range conditions {
-		out = append(out, Condition{Type: string(c.Type), Status: string(c.Status), Reason: c.Reason, Message: c.Message})
-	}
-	return out
-}
-
-func jobConditions(conditions []batchv1.JobCondition) []Condition {
-	var out []Condition
-	for _, c := range conditions {
-		out = append(out, Condition{Type: string(c.Type), Status: string(c.Status), Reason: c.Reason, Message: c.Message})
-	}
-	return out
+func condition[K, S ~string](kind K, status S, reason, message string) Condition {
+	return Condition{Type: string(kind), Status: string(status), Reason: reason, Message: message}
 }

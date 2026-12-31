@@ -193,13 +193,13 @@ func McpPrincipal(token McpTokenIdentity, permission Permission, clusters []stri
 		TokenName:       token.Name,
 		TokenPrefix:     token.Prefix,
 		Permission:      permission,
-		AllowedClusters: normalizeAllowlist(clusters),
+		AllowedClusters: store.NormalizeAllowlist(clusters),
 	}
 }
 
 // WithJobTemplates returns the principal with its Job template allowlist set.
 func (p Principal) WithJobTemplates(templates []string) Principal {
-	p.AllowedJobTemplates = normalizeAllowlist(templates)
+	p.AllowedJobTemplates = store.NormalizeAllowlist(templates)
 	return p
 }
 
@@ -281,26 +281,4 @@ func (p Principal) AuthorizeManagement() error {
 		return ErrPermissionDenied
 	}
 	return nil
-}
-
-// normalizeAllowlist trims, de-duplicates and drops empty entries. A list that
-// becomes empty stays empty, which allows nothing.
-func normalizeAllowlist(clusters []string) []string {
-	if len(clusters) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(clusters))
-	seen := make(map[string]struct{}, len(clusters))
-	for _, c := range clusters {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, dup := seen[c]; dup {
-			continue
-		}
-		seen[c] = struct{}{}
-		out = append(out, c)
-	}
-	return out
 }

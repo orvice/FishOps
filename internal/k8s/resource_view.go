@@ -45,14 +45,6 @@ type Container struct {
 	Reason string
 }
 
-// PodCondition is one pod condition.
-type PodCondition struct {
-	Type    string
-	Status  string
-	Reason  string
-	Message string
-}
-
 // WorkloadDetail covers Deployment, StatefulSet and DaemonSet.
 type WorkloadDetail struct {
 	Containers        []Container
@@ -79,7 +71,7 @@ type WorkloadDetail struct {
 	VolumeClaims []VolumeClaim
 }
 
-// Condition is one status condition of a workload or a volume claim.
+// Condition is one status condition of an object.
 type Condition struct {
 	Type    string
 	Status  string
@@ -133,7 +125,7 @@ type PodDetail struct {
 	HostIP         string
 	Containers     []Container
 	InitContainers []Container
-	Conditions     []PodCondition
+	Conditions     []Condition
 	QOSClass       string
 	RestartCount   int32
 	OwnerKind      string
@@ -195,14 +187,6 @@ type IngressDetail struct {
 	LoadBalancerIngress []string
 }
 
-// NodeCondition is one node condition.
-type NodeCondition struct {
-	Type    string
-	Status  string
-	Reason  string
-	Message string
-}
-
 // NodeAddress is one node address.
 type NodeAddress struct {
 	Type    string
@@ -215,7 +199,7 @@ type NodeDetail struct {
 	KubeletVersion   string
 	OSImage          string
 	ContainerRuntime string
-	Conditions       []NodeCondition
+	Conditions       []Condition
 	Addresses        []NodeAddress
 	CapacityCPU      string
 	CapacityMemory   string

@@ -212,26 +212,19 @@ type k8sVolumeClaimDetailOutput struct {
 	Conditions       []k8sConditionOutput `json:"conditions,omitempty"`
 }
 
-type k8sPodConditionOutput struct {
-	Type    string `json:"type"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-
 type k8sPodOutput struct {
-	Phase          string                  `json:"phase,omitempty"`
-	NodeName       string                  `json:"node_name,omitempty"`
-	PodIP          string                  `json:"pod_ip,omitempty"`
-	HostIP         string                  `json:"host_ip,omitempty"`
-	Containers     []k8sContainerOutput    `json:"containers,omitempty"`
-	InitContainers []k8sContainerOutput    `json:"init_containers,omitempty"`
-	Conditions     []k8sPodConditionOutput `json:"conditions,omitempty"`
-	QOSClass       string                  `json:"qos_class,omitempty"`
-	RestartCount   int32                   `json:"restart_count"`
-	OwnerKind      string                  `json:"owner_kind,omitempty"`
-	OwnerName      string                  `json:"owner_name,omitempty"`
-	VolumeClaims   []k8sVolumeClaimOutput  `json:"volume_claims,omitempty"`
+	Phase          string                 `json:"phase,omitempty"`
+	NodeName       string                 `json:"node_name,omitempty"`
+	PodIP          string                 `json:"pod_ip,omitempty"`
+	HostIP         string                 `json:"host_ip,omitempty"`
+	Containers     []k8sContainerOutput   `json:"containers,omitempty"`
+	InitContainers []k8sContainerOutput   `json:"init_containers,omitempty"`
+	Conditions     []k8sConditionOutput   `json:"conditions,omitempty"`
+	QOSClass       string                 `json:"qos_class,omitempty"`
+	RestartCount   int32                  `json:"restart_count"`
+	OwnerKind      string                 `json:"owner_kind,omitempty"`
+	OwnerName      string                 `json:"owner_name,omitempty"`
+	VolumeClaims   []k8sVolumeClaimOutput `json:"volume_claims,omitempty"`
 }
 
 type k8sServicePortOutput struct {
@@ -280,29 +273,22 @@ type k8sIngressOutput struct {
 	LoadBalancerIngress []string               `json:"load_balancer_ingress,omitempty"`
 }
 
-type k8sNodeConditionOutput struct {
-	Type    string `json:"type"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-
 type k8sNodeAddressOutput struct {
 	Type    string `json:"type"`
 	Address string `json:"address"`
 }
 
 type k8sNodeOutput struct {
-	Ready            bool                     `json:"ready"`
-	KubeletVersion   string                   `json:"kubelet_version,omitempty"`
-	OSImage          string                   `json:"os_image,omitempty"`
-	ContainerRuntime string                   `json:"container_runtime,omitempty"`
-	Conditions       []k8sNodeConditionOutput `json:"conditions,omitempty"`
-	Addresses        []k8sNodeAddressOutput   `json:"addresses,omitempty"`
-	CapacityCPU      string                   `json:"capacity_cpu,omitempty"`
-	CapacityMemory   string                   `json:"capacity_memory,omitempty"`
-	CapacityPods     string                   `json:"capacity_pods,omitempty"`
-	Unschedulable    bool                     `json:"unschedulable"`
+	Ready            bool                   `json:"ready"`
+	KubeletVersion   string                 `json:"kubelet_version,omitempty"`
+	OSImage          string                 `json:"os_image,omitempty"`
+	ContainerRuntime string                 `json:"container_runtime,omitempty"`
+	Conditions       []k8sConditionOutput   `json:"conditions,omitempty"`
+	Addresses        []k8sNodeAddressOutput `json:"addresses,omitempty"`
+	CapacityCPU      string                 `json:"capacity_cpu,omitempty"`
+	CapacityMemory   string                 `json:"capacity_memory,omitempty"`
+	CapacityPods     string                 `json:"capacity_pods,omitempty"`
+	Unschedulable    bool                   `json:"unschedulable"`
 }
 
 type k8sNamespaceOutput struct {
@@ -543,7 +529,7 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			RestartedAt:       resource.Workload.RestartedAt,
 
 			ObservedGeneration: resource.Workload.ObservedGeneration,
-			Conditions:         workloadConditionsToOutput(resource.Workload.Conditions),
+			Conditions:         conditionsToOutput(resource.Workload.Conditions),
 			VolumeClaims:       volumeClaimsToOutput(resource.Workload.VolumeClaims),
 		}
 	}
@@ -613,11 +599,7 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			CapacityMemory:   resource.Node.CapacityMemory,
 			CapacityPods:     resource.Node.CapacityPods,
 			Unschedulable:    resource.Node.Unschedulable,
-		}
-		for _, condition := range resource.Node.Conditions {
-			out.Node.Conditions = append(out.Node.Conditions, k8sNodeConditionOutput{
-				Type: condition.Type, Status: condition.Status, Reason: condition.Reason, Message: condition.Message,
-			})
+			Conditions:       conditionsToOutput(resource.Node.Conditions),
 		}
 		for _, address := range resource.Node.Addresses {
 			out.Node.Addresses = append(out.Node.Addresses, k8sNodeAddressOutput{Type: address.Type, Address: address.Address})
@@ -656,13 +638,13 @@ func resourceToOutput(resource k8s.Resource) k8sResourceOutput {
 			AccessModes:      claim.AccessModes,
 			RequestedStorage: claim.RequestedStorage,
 			CapacityStorage:  claim.CapacityStorage,
-			Conditions:       workloadConditionsToOutput(claim.Conditions),
+			Conditions:       conditionsToOutput(claim.Conditions),
 		}
 	}
 	return out
 }
 
-func workloadConditionsToOutput(conditions []k8s.Condition) []k8sConditionOutput {
+func conditionsToOutput(conditions []k8s.Condition) []k8sConditionOutput {
 	var out []k8sConditionOutput
 	for _, c := range conditions {
 		out = append(out, k8sConditionOutput{Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message})
@@ -696,19 +678,6 @@ func containersToOutput(containers []k8s.Container) []k8sContainerOutput {
 		out = append(out, k8sContainerOutput{
 			Name: container.Name, Image: container.Image, Ready: container.Ready,
 			RestartCount: container.RestartCount, State: container.State, Reason: container.Reason,
-		})
-	}
-	return out
-}
-
-func conditionsToOutput(conditions []k8s.PodCondition) []k8sPodConditionOutput {
-	if len(conditions) == 0 {
-		return nil
-	}
-	out := make([]k8sPodConditionOutput, 0, len(conditions))
-	for _, condition := range conditions {
-		out = append(out, k8sPodConditionOutput{
-			Type: condition.Type, Status: condition.Status, Reason: condition.Reason, Message: condition.Message,
 		})
 	}
 	return out

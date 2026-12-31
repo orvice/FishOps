@@ -32,11 +32,9 @@ func volumeClaimResource(obj *corev1.PersistentVolumeClaim) Resource {
 	if storage, ok := obj.Status.Capacity[corev1.ResourceStorage]; ok {
 		detail.CapacityStorage = storage.String()
 	}
-	for _, c := range obj.Status.Conditions {
-		detail.Conditions = append(detail.Conditions, Condition{
-			Type: string(c.Type), Status: string(c.Status), Reason: c.Reason, Message: c.Message,
-		})
-	}
+	detail.Conditions = conditions(obj.Status.Conditions, func(c corev1.PersistentVolumeClaimCondition) Condition {
+		return condition(c.Type, c.Status, c.Reason, c.Message)
+	})
 	return Resource{
 		Summary:               volumeClaimSummary(obj),
 		Annotations:           filterAnnotations(obj.Annotations),

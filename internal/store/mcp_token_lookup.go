@@ -110,8 +110,8 @@ func (s *MongoStore) UpdateMcpTokenK8sAccess(ctx context.Context, id string, acc
 	if !validMcpTokenK8sPermission(access.Permission) {
 		return McpToken{}, ErrMcpTokenK8sPermissionInvalid
 	}
-	access.Clusters = trimmedUnique(access.Clusters)
-	access.JobTemplates = trimmedUnique(access.JobTemplates)
+	access.Clusters = NormalizeAllowlist(access.Clusters)
+	access.JobTemplates = NormalizeAllowlist(access.JobTemplates)
 
 	res := s.mcpTokens().FindOneAndUpdate(
 		ctx,
@@ -170,9 +170,10 @@ func buildK8sAccessUpdate(access McpTokenK8sAccess) bson.M {
 	return update
 }
 
-// trimmedUnique drops blank and repeated entries, keeping the order.
-func trimmedUnique(values []string) []string {
-	out := make([]string, 0, len(values))
+// NormalizeAllowlist trims a grant list and drops blank and repeated entries,
+// keeping the order. A list that becomes empty is nil, which grants nothing.
+func NormalizeAllowlist(values []string) []string {
+	var out []string
 	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		value = strings.TrimSpace(value)

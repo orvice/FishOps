@@ -143,8 +143,8 @@ func (s *Service) normalizeK8sGrantRequired(ctx context.Context, req k8sGrantReq
 	if err != nil {
 		return invalid(`k8s_permission must be "none", "read", "write" or "exec"`)
 	}
-	clusters := normalizeGrantList(req.GetAllowedClusters())
-	templates := normalizeGrantList(req.GetAllowedJobTemplates())
+	clusters := store.NormalizeAllowlist(req.GetAllowedClusters())
+	templates := store.NormalizeAllowlist(req.GetAllowedJobTemplates())
 	if permission != k8s.PermissionNone && len(clusters) == 0 {
 		// A permission with no cluster is inert, and an operator reading the token
 		// list would reasonably assume otherwise. Refuse rather than store it.
@@ -160,27 +160,6 @@ func (s *Service) normalizeK8sGrantRequired(ctx context.Context, req k8sGrantReq
 		return none, toK8sConnectError(err)
 	}
 	return store.McpTokenK8sAccess{Permission: string(permission), Clusters: clusters, JobTemplates: templates}, nil
-}
-
-// normalizeGrantList trims and de-duplicates a requested allowlist.
-func normalizeGrantList(raw []string) []string {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(raw))
-	seen := make(map[string]struct{}, len(raw))
-	for _, c := range raw {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, dup := seen[c]; dup {
-			continue
-		}
-		seen[c] = struct{}{}
-		out = append(out, c)
-	}
-	return out
 }
 
 // k8sAccessUpdateError converts a store validation error for the grant fields.
