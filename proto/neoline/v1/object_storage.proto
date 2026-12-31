@@ -52,7 +52,9 @@ message CreateObjectStorageBucketResponse {
 
 message UpdateObjectStorageBucketRequest {
   string object_storage_bucket_id = 1;
-  // Replaces name, region, bucket, root_prefix and access_key_id.
+  // Replaces name, region, bucket, root_prefix and access_key_id. updated_at must be
+  // the value that was read. When the entry has changed since then, or updated_at is
+  // missing, nothing is stored and the call fails with ABORTED.
   ObjectStorageBucket bucket = 2;
   // Empty keeps the stored secret, which is only allowed while access_key_id is
   // unchanged. Any change besides the name is verified before it is stored.

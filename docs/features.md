@@ -113,7 +113,7 @@ FishOps 会为 Connect API 和 MCP tool 调用记录操作日志：
 - `source`：来源，`api`、`mcp` 或 `system`（异步 SSH 任务的结束记录）。
 - `actor_id` / `actor_email`：API 登录用户信息；公开接口和 MCP 可能为空。
 - `token_prefix`：MCP token 前缀，仅用于识别调用方，不含完整 token。
-- `action`：API 为 `read` / `create` / `update` / `delete`，MCP 为 tool 名。
+- `action`：API 一般为 `read` / `create` / `update` / `delete`，部分操作使用更具体的动作：`execute`、`preflight`、`pause`、`cancel`、`configure`、`export`、`import`、`refresh`、`grant`、`revoke`、`scale`、`restart`、`presign`。MCP 为 tool 名。
 - `resource_type` / `resource_id`：被操作资源类型与 ID。
 - `method` / `path` / `status_code`：Connect API 请求信息。
 - `success` / `error`：操作是否成功及错误摘要。
@@ -322,11 +322,11 @@ Down > Critical > Warning > Unknown > Healthy
 
 管理员配置 Wasabi bucket 后，可以按目录浏览文件，查看对象信息、预览和下载。
 
-- 配置存于 MongoDB `object_storage_buckets`，每条对应一个 bucket，可用根前缀限制可读范围。保存前先列一次目录校验 Key；Secret 不回显
+- 配置存于 MongoDB `object_storage_buckets`，每条对应一个 bucket，可用根前缀限制可读范围。新增或修改名称以外的内容时，先列一次目录校验 Key；配置已被别人改过时拒绝保存。Secret 不回显
 - 按 `/` 分层浏览，每页 100 条，可按名称开头过滤；目录、过滤条件和打开的文件都在 URL 中
-- 文本预览前 256 KB，图片预览最大 20 MB；HTML 和 SVG 只显示源码
+- 文本预览前 256 KiB，图片预览最大 20 MiB；HTML 和 SVG 只显示源码
 - 图片和下载使用 5 分钟有效的 presigned URL，由浏览器直连 Wasabi
-- 仅 `admin` 可用，审计记录查看者与对象路径，不记录链接
+- 仅 `admin` 可用，审计记录查看者、bucket 与对象路径，不记录链接
 - 不支持上传、删除、修改和 MCP 工具
 
 详见 [对象存储 — Wasabi Bucket 浏览](./object-storage.md)。

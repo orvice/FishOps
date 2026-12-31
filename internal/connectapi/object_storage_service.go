@@ -67,12 +67,12 @@ func (s *Service) DeleteObjectStorageBucket(ctx context.Context, req *connect.Re
 }
 
 func (s *Service) ListStorageObjects(ctx context.Context, req *connect.Request[pb.ListStorageObjectsRequest]) (*connect.Response[pb.ListStorageObjectsResponse], error) {
-	mgr, err := s.objectStorageManager()
+	recordAuditMetadata(ctx, "prefix", req.Msg.GetPrefix())
+	mgr, bucket, err := s.openObjectStorageBucket(ctx, req.Msg.GetObjectStorageBucketId())
 	if err != nil {
 		return nil, err
 	}
-	recordAuditMetadata(ctx, "prefix", req.Msg.GetPrefix())
-	page, err := mgr.List(ctx, req.Msg.GetObjectStorageBucketId(), req.Msg.GetPrefix(), req.Msg.GetPageSize(), req.Msg.GetPageToken())
+	page, err := mgr.List(ctx, bucket, req.Msg.GetPrefix(), req.Msg.GetPageSize(), req.Msg.GetPageToken())
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -84,12 +84,12 @@ func (s *Service) ListStorageObjects(ctx context.Context, req *connect.Request[p
 }
 
 func (s *Service) GetStorageObject(ctx context.Context, req *connect.Request[pb.GetStorageObjectRequest]) (*connect.Response[pb.GetStorageObjectResponse], error) {
-	mgr, err := s.objectStorageManager()
+	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
+	mgr, bucket, err := s.openObjectStorageBucket(ctx, req.Msg.GetObjectStorageBucketId())
 	if err != nil {
 		return nil, err
 	}
-	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
-	details, err := mgr.Object(ctx, req.Msg.GetObjectStorageBucketId(), req.Msg.GetKey())
+	details, err := mgr.Object(ctx, bucket, req.Msg.GetKey())
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -104,12 +104,12 @@ func (s *Service) GetStorageObject(ctx context.Context, req *connect.Request[pb.
 }
 
 func (s *Service) PreviewStorageObject(ctx context.Context, req *connect.Request[pb.PreviewStorageObjectRequest]) (*connect.Response[pb.PreviewStorageObjectResponse], error) {
-	mgr, err := s.objectStorageManager()
+	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
+	mgr, bucket, err := s.openObjectStorageBucket(ctx, req.Msg.GetObjectStorageBucketId())
 	if err != nil {
 		return nil, err
 	}
-	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
-	preview, err := mgr.Preview(ctx, req.Msg.GetObjectStorageBucketId(), req.Msg.GetKey())
+	preview, err := mgr.Preview(ctx, bucket, req.Msg.GetKey())
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -121,20 +121,20 @@ func (s *Service) PreviewStorageObject(ctx context.Context, req *connect.Request
 }
 
 func (s *Service) PresignStorageObject(ctx context.Context, req *connect.Request[pb.PresignStorageObjectRequest]) (*connect.Response[pb.PresignStorageObjectResponse], error) {
-	mgr, err := s.objectStorageManager()
+	// The URL is a credential, so only what it was issued for is audited.
+	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
+	mgr, bucket, err := s.openObjectStorageBucket(ctx, req.Msg.GetObjectStorageBucketId())
 	if err != nil {
 		return nil, err
 	}
-	// The URL is a credential, so only what it was issued for is audited.
-	recordAuditMetadata(ctx, "object_key", req.Msg.GetKey())
 	var presigned objectstore.PresignedURL
 	switch req.Msg.GetDisposition() {
 	case pb.StorageObjectDisposition_STORAGE_OBJECT_DISPOSITION_ATTACHMENT:
 		recordAuditMetadata(ctx, "disposition", "attachment")
-		presigned, err = mgr.PresignDownload(ctx, req.Msg.GetObjectStorageBucketId(), req.Msg.GetKey())
+		presigned, err = mgr.PresignDownload(ctx, bucket, req.Msg.GetKey())
 	case pb.StorageObjectDisposition_STORAGE_OBJECT_DISPOSITION_INLINE:
 		recordAuditMetadata(ctx, "disposition", "inline")
-		presigned, err = mgr.PresignImage(ctx, req.Msg.GetObjectStorageBucketId(), req.Msg.GetKey())
+		presigned, err = mgr.PresignImage(ctx, bucket, req.Msg.GetKey())
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("disposition is required"))
 	}
@@ -154,6 +154,22 @@ func (s *Service) objectStorageManager() (*objectstore.Manager, error) {
 	return s.objectStorage, nil
 }
 
+// openObjectStorageBucket loads the entry a read goes through. The bucket's own name
+// goes into the audit row, because the row outlives the entry, which can be pointed at
+// another bucket or deleted.
+func (s *Service) openObjectStorageBucket(ctx context.Context, id string) (*objectstore.Manager, store.ObjectStorageBucket, error) {
+	mgr, err := s.objectStorageManager()
+	if err != nil {
+		return nil, store.ObjectStorageBucket{}, err
+	}
+	bucket, err := mgr.Bucket(ctx, id)
+	if err != nil {
+		return nil, store.ObjectStorageBucket{}, toConnectError(err)
+	}
+	recordAuditMetadata(ctx, "bucket", bucket.Bucket)
+	return mgr, bucket, nil
+}
+
 func objectStorageBucketInput(b *pb.ObjectStorageBucket, secret string) objectstore.BucketInput {
 	return objectstore.BucketInput{
 		Name:            b.GetName(),
@@ -163,6 +179,7 @@ func objectStorageBucketInput(b *pb.ObjectStorageBucket, secret string) objectst
 		RootPrefix:      b.GetRootPrefix(),
 		AccessKeyID:     b.GetAccessKeyId(),
 		SecretAccessKey: secret,
+		UpdatedAt:       tsToTime(b.GetUpdatedAt()),
 	}
 }
 

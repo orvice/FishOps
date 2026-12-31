@@ -2,13 +2,13 @@ import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { ApiError } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
 import {
   objectStorageApi,
   objectStorageKeys,
   wasabiRegions,
-  type StorageBucket,
-  type StorageBucketInput,
+  type ObjectStorageBucket,
+  type ObjectStorageBucketInput,
 } from "@/lib/object-storage-api"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-function toFormState(bucket?: StorageBucket): StorageBucketInput {
+function toFormState(bucket?: ObjectStorageBucket): ObjectStorageBucketInput {
   return {
     name: bucket?.name ?? "",
     region: bucket?.region ?? "",
@@ -47,7 +47,7 @@ export function ObjectStorageBucketForm({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  bucket?: StorageBucket
+  bucket?: ObjectStorageBucket
 }) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState(() => toFormState(bucket))
@@ -56,7 +56,7 @@ export function ObjectStorageBucketForm({
     if (open) setForm(toFormState(bucket))
   }, [open, bucket])
 
-  const set = (field: keyof StorageBucketInput) => (value: string) =>
+  const set = (field: keyof ObjectStorageBucketInput) => (value: string) =>
     setForm((f) => ({ ...f, [field]: value }))
 
   const keyChanged = form.access_key_id.trim() !== bucket?.access_key_id
@@ -68,15 +68,18 @@ export function ObjectStorageBucketForm({
   const mutation = useMutation({
     mutationFn: () =>
       bucket
-        ? objectStorageApi.updateBucket(bucket.id, form)
+        ? objectStorageApi.updateBucket(bucket, form)
         : objectStorageApi.createBucket(form),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: objectStorageKeys.all })
+    onSuccess: async () => {
+      // Waits for the new list, so that editing again starts from the saved version.
+      await queryClient.invalidateQueries({ queryKey: objectStorageKeys.all })
       toast.success(bucket ? "Bucket 已更新" : "Bucket 已添加")
       onOpenChange(false)
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : "保存失败")
+      toast.error(errorMessage(err, "保存失败"))
+      // Someone else may have changed the entry; reopening the form shows how.
+      queryClient.invalidateQueries({ queryKey: objectStorageKeys.buckets })
     },
   })
 
@@ -86,8 +89,10 @@ export function ObjectStorageBucketForm({
         <DialogHeader>
           <DialogTitle>{bucket ? "编辑 Bucket" : "添加 Bucket"}</DialogTitle>
           <DialogDescription>
-            保存前会用这组 Key 列一次目录，失败则不保存。FishOps
-            只读取，不会修改其中的文件。
+            {bucket
+              ? "修改名称以外的内容时，会先用这组 Key 列一次目录，失败则不保存。"
+              : "保存前会用这组 Key 列一次目录，失败则不保存。"}
+            FishOps 只读取，不会修改其中的文件。
           </DialogDescription>
         </DialogHeader>
         <form

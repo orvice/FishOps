@@ -4,13 +4,13 @@ import { HardDrive, Pencil, Plus, Trash2 } from "lucide-react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 
-import { ApiError } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { formatTime } from "@/lib/format"
 import {
   objectStorageApi,
   objectStorageKeys,
-  type StorageBucket,
+  type ObjectStorageBucket,
 } from "@/lib/object-storage-api"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { ObjectStorageBucketForm } from "@/components/object-storage-bucket-form"
@@ -31,8 +31,8 @@ export function ObjectStoragePage() {
   const isAdmin = user?.role === "admin"
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<StorageBucket | undefined>()
-  const [deleting, setDeleting] = useState<StorageBucket | undefined>()
+  const [editing, setEditing] = useState<ObjectStorageBucket | undefined>()
+  const [deleting, setDeleting] = useState<ObjectStorageBucket | undefined>()
 
   const bucketsQuery = useQuery({
     queryKey: objectStorageKeys.buckets,
@@ -50,11 +50,11 @@ export function ObjectStoragePage() {
       setDeleting(undefined)
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : "删除失败")
+      toast.error(errorMessage(err, "删除失败"))
     },
   })
 
-  const openForm = (bucket?: StorageBucket) => {
+  const openForm = (bucket?: ObjectStorageBucket) => {
     setEditing(bucket)
     setFormOpen(true)
   }
@@ -86,9 +86,7 @@ export function ObjectStoragePage() {
             <TableSkeleton rows={3} columns={5} />
           ) : bucketsQuery.isError ? (
             <p role="alert" className="text-destructive p-8 text-center text-sm">
-              {bucketsQuery.error instanceof ApiError
-                ? bucketsQuery.error.message
-                : "加载失败"}
+              {errorMessage(bucketsQuery.error)}
             </p>
           ) : buckets.length === 0 ? (
             <div className="text-muted-foreground flex flex-col items-center gap-2 p-10 text-center text-sm">

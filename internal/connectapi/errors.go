@@ -69,6 +69,8 @@ func toConnectError(err error) error {
 		return connect.NewError(registrarRemoteCode(err), registrarRemoteMessage(err))
 	case errors.Is(err, store.ErrObjectStorageBucketNameTaken):
 		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, store.ErrObjectStorageBucketChanged):
+		return connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, objectstore.ErrInvalidInput), errors.Is(err, objectstore.ErrOutsideRootPrefix):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, iphistory.ErrTrackerNotFound), errors.Is(err, iphistory.ErrTrackerNotConfigured):

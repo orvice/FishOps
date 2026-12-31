@@ -192,7 +192,9 @@ export type UpdateObjectStorageBucketRequest = Message<"neoline.v1.UpdateObjectS
   objectStorageBucketId: string;
 
   /**
-   * Replaces name, region, bucket, root_prefix and access_key_id.
+   * Replaces name, region, bucket, root_prefix and access_key_id. updated_at must be
+   * the value that was read. When the entry has changed since then, or updated_at is
+   * missing, nothing is stored and the call fails with ABORTED.
    *
    * @generated from field: neoline.v1.ObjectStorageBucket bucket = 2;
    */

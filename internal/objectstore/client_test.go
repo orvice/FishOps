@@ -53,7 +53,7 @@ func TestListParsesFoldersObjectsAndPaging(t *testing.T) {
 	if path != "/logs" {
 		t.Errorf("path = %q, want path-style /logs", path)
 	}
-	for key, want := range map[string]string{"list-type": "2", "delimiter": "/", "prefix": "app/", "max-keys": "50", "continuation-token": "token-0"} {
+	for key, want := range map[string]string{"list-type": "2", "delimiter": "/", "prefix": "app/", "max-keys": "50", "continuation-token": "token-0", "encoding-type": "url"} {
 		if query.Get(key) != want {
 			t.Errorf("query %s = %q, want %q", key, query.Get(key), want)
 		}
@@ -64,6 +64,48 @@ func TestListParsesFoldersObjectsAndPaging(t *testing.T) {
 	want := Object{Key: "app/报告.txt", Size: 12, LastModified: time.Date(2026, 12, 1, 2, 3, 4, 0, time.UTC), ETag: "abc"}
 	if len(got.Objects) != 1 || got.Objects[0] != want {
 		t.Errorf("objects = %+v, want %+v", got.Objects, want)
+	}
+}
+
+func TestListDecodesKeysXMLCannotHold(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<?xml version="1.0"?>
+<ListBucketResult>
+  <EncodingType>url</EncodingType>
+  <Contents><Key>app/a%01b.txt</Key></Contents>
+  <Contents><Key>app/%E6%8A%A5+1%2B2.txt</Key></Contents>
+  <Contents><Key>app/%FF.txt</Key></Contents>
+  <CommonPrefixes><Prefix>app/%E6%97%A5%E5%BF%97/</Prefix></CommonPrefixes>
+</ListBucketResult>`))
+	})
+	got, err := c.List(context.Background(), testLocation, "app/", 50, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last one is not UTF-8, which a protobuf string cannot hold.
+	want := []string{"app/a\x01b.txt", "app/报 1+2.txt", "app/\uFFFD.txt"}
+	for i, o := range got.Objects {
+		if o.Key != want[i] {
+			t.Errorf("key %d = %q, want %q", i, o.Key, want[i])
+		}
+	}
+	if len(got.Objects) != len(want) || len(got.Folders) != 1 || got.Folders[0] != "app/日志/" {
+		t.Errorf("listing = %+v", got)
+	}
+}
+
+func TestHeadReplacesHeaderBytesThatAreNotUTF8(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Amz-Meta-Owner", "caf\xe9")
+		w.Header().Set("Cache-Control", "\xff")
+	})
+	info, err := c.Head(context.Background(), testLocation, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Metadata["owner"] != "caf\uFFFD" || info.CacheControl != "\uFFFD" {
+		t.Errorf("info = %+v", info)
 	}
 }
 
@@ -130,6 +172,25 @@ func TestFailuresAreClassifiedWithoutRemoteText(t *testing.T) {
 		{"not xml", list, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html")) }, FailureInvalidResponse},
 		{"head forbidden", head, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) }, FailurePermission},
 		{"head missing", head, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) }, FailureObjectNotFound},
+		// The server drops the body of a HEAD response, as Wasabi does.
+		{"head with an unknown key", head, respond(403, "InvalidAccessKeyId"), FailureAuthentication},
+		{"head without permission", head, respond(403, "AccessDenied"), FailurePermission},
+		{"head without the bucket", head, respond(404, "NoSuchBucket"), FailureBucketNotFound},
+		{"head without the object", head, respond(404, "NoSuchKey"), FailureObjectNotFound},
+		{"head in another region", head, respond(400, "AuthorizationHeaderMalformed"), FailureWrongRegion},
+		{"head throttled", head, respond(503, "SlowDown"), FailureRateLimited},
+		{"head refused but get allowed", head, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodHead {
+				w.WriteHeader(403)
+			}
+		}, FailurePermission},
+		{"head and get fail differently", head, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodHead {
+				w.WriteHeader(404)
+				return
+			}
+			s3Error(w, 503, "SlowDown")
+		}, FailureObjectNotFound},
 		{"redirect is not followed", head, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/elsewhere" {
 				t.Error("followed a redirect")

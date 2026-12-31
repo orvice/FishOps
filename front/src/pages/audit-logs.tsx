@@ -612,9 +612,12 @@ function AuditRow({ log }: { log: AuditLog }) {
             ) : null}
             {log.resource_type === "object_storage" ? (
               <span className="text-muted-foreground max-w-64 font-mono text-xs break-all whitespace-normal">
-                {log.metadata?.["object_key"] ??
-                  log.metadata?.["prefix"] ??
-                  log.metadata?.["bucket"]}
+                {[
+                  log.metadata?.["bucket"],
+                  log.metadata?.["object_key"] ?? log.metadata?.["prefix"],
+                ]
+                  .filter(Boolean)
+                  .join("/")}
               </span>
             ) : null}
           </div>

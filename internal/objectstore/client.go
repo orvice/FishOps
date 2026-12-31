@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 )
 
@@ -131,6 +133,9 @@ func (c *S3Client) List(ctx context.Context, loc Location, prefix string, limit 
 		Bucket:    aws.String(loc.Bucket),
 		Delimiter: aws.String("/"),
 		MaxKeys:   aws.Int32(limit),
+		// XML cannot hold every character a key may contain. Without this, one key
+		// with a control character makes its whole page unreadable.
+		EncodingType: types.EncodingTypeUrl,
 	}
 	if prefix != "" {
 		in.Prefix = aws.String(prefix)
@@ -147,11 +152,19 @@ func (c *S3Client) List(ctx context.Context, loc Location, prefix string, limit 
 		out.NextToken = aws.ToString(res.NextContinuationToken)
 	}
 	for _, p := range res.CommonPrefixes {
-		out.Folders = append(out.Folders, aws.ToString(p.Prefix))
+		folder, err := decodeKey(aws.ToString(p.Prefix), res.EncodingType)
+		if err != nil {
+			return Listing{}, err
+		}
+		out.Folders = append(out.Folders, folder)
 	}
 	for _, o := range res.Contents {
+		key, err := decodeKey(aws.ToString(o.Key), res.EncodingType)
+		if err != nil {
+			return Listing{}, err
+		}
 		out.Objects = append(out.Objects, Object{
-			Key:          aws.ToString(o.Key),
+			Key:          key,
 			Size:         aws.ToInt64(o.Size),
 			LastModified: aws.ToTime(o.LastModified),
 			ETag:         trimETag(o.ETag),
@@ -160,12 +173,34 @@ func (c *S3Client) List(ctx context.Context, loc Location, prefix string, limit 
 	return out, nil
 }
 
+// decodeKey undoes the encoding List asks for. A server that does not support it
+// sends keys as they are and leaves encoding empty.
+func decodeKey(key string, encoding types.EncodingType) (string, error) {
+	if encoding == types.EncodingTypeUrl {
+		decoded, err := url.QueryUnescape(key)
+		if err != nil {
+			return "", &RemoteError{Kind: FailureInvalidResponse, Op: "list_objects", HTTPStatus: http.StatusOK}
+		}
+		key = decoded
+	}
+	return validText(key), nil
+}
+
+// validText replaces bytes that are not UTF-8. Protobuf strings must be UTF-8, so a
+// single such key or header would otherwise fail the whole response.
+func validText(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
+
 func (c *S3Client) Head(ctx context.Context, loc Location, key string) (ObjectInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	res, err := c.sdk(loc).HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(loc.Bucket), Key: aws.String(key)})
+	sdk := c.sdk(loc)
+	res, err := sdk.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(loc.Bucket), Key: aws.String(key)})
 	if err != nil {
-		return ObjectInfo{}, classify("head_object", err)
+		return ObjectInfo{}, explainHead(ctx, sdk, loc, key, err)
+	}
+	metadata := make(map[string]string, len(res.Metadata))
+	for name, value := range res.Metadata {
+		metadata[name] = validText(value)
 	}
 	return ObjectInfo{
 		Object: Object{
@@ -174,11 +209,36 @@ func (c *S3Client) Head(ctx context.Context, loc Location, key string) (ObjectIn
 			LastModified: aws.ToTime(res.LastModified),
 			ETag:         trimETag(res.ETag),
 		},
-		ContentType:     aws.ToString(res.ContentType),
-		ContentEncoding: aws.ToString(res.ContentEncoding),
-		CacheControl:    aws.ToString(res.CacheControl),
-		Metadata:        res.Metadata,
+		ContentType:     validText(aws.ToString(res.ContentType)),
+		ContentEncoding: validText(aws.ToString(res.ContentEncoding)),
+		CacheControl:    validText(aws.ToString(res.CacheControl)),
+		Metadata:        metadata,
 	}, nil
+}
+
+// explainHead classifies a failed HEAD. A HEAD response has no body, so its status
+// alone cannot tell a rejected key from a missing permission, a missing bucket from a
+// missing object, or throttling from an outage. Asking for the first byte with GET
+// returns the provider's error code.
+func explainHead(ctx context.Context, sdk *s3.Client, loc Location, key string, err error) error {
+	head := classify("head_object", err)
+	if head.HTTPStatus < http.StatusBadRequest {
+		return head
+	}
+	res, err := sdk.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(loc.Bucket),
+		Key:    aws.String(key),
+		Range:  aws.String("bytes=0-0"),
+	}, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+	if err == nil {
+		_ = res.Body.Close()
+		return head
+	}
+	// Another status means GET failed for another reason, so it explains nothing.
+	if get := classify("head_object", err); get.HTTPStatus == head.HTTPStatus {
+		return get
+	}
+	return head
 }
 
 func (c *S3Client) ReadStart(ctx context.Context, loc Location, key string, limit int64) ([]byte, bool, error) {
@@ -230,7 +290,7 @@ func trimETag(etag *string) string { return strings.Trim(aws.ToString(etag), `"`
 
 // classify turns an SDK error into a RemoteError, dropping the provider's message
 // and the request URL.
-func classify(op string, err error) error {
+func classify(op string, err error) *RemoteError {
 	out := &RemoteError{Kind: FailureNetwork, Op: op}
 	var respErr *awshttp.ResponseError
 	// The SDK also uses this type when no response arrived; the status is then 0.
@@ -262,7 +322,7 @@ func kindOf(op, code string, status int) FailureKind {
 		// Also a 403, but about this server's clock rather than the key.
 		return FailureUpstream
 	}
-	// A HEAD response has no body, so its status is all there is.
+	// Without a known code, the status is all there is.
 	switch {
 	case status == http.StatusForbidden:
 		return FailurePermission

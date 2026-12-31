@@ -42,8 +42,8 @@ func TestLiveBucket(t *testing.T) {
 		t.Fatalf("verify bucket: %v", err)
 	}
 
-	object := firstObject(t, m, entry.ID)
-	details, err := m.Object(ctx, entry.ID, object.Key)
+	object := firstObject(t, m, entry)
+	details, err := m.Object(ctx, entry, object.Key)
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestLiveBucket(t *testing.T) {
 		t.Errorf("range read returned %d bytes, truncated=%v, size %d", len(data), truncated, object.Size)
 	}
 
-	presigned, err := m.PresignDownload(ctx, entry.ID, object.Key)
+	presigned, err := m.PresignDownload(ctx, entry, object.Key)
 	if err != nil {
 		t.Fatalf("presign: %v", err)
 	}
@@ -85,8 +85,16 @@ func TestLiveBucket(t *testing.T) {
 			t.Errorf("err = %v, want authentication", err)
 		}
 	})
+	t.Run("wrong secret for an object", func(t *testing.T) {
+		bad := entry
+		bad.SecretAccessKey = "wrong"
+		_, err := m.Object(ctx, bad, object.Key)
+		if remote, ok := AsRemote(err); !ok || remote.Kind != FailureAuthentication {
+			t.Errorf("err = %v, want authentication", err)
+		}
+	})
 	t.Run("missing object", func(t *testing.T) {
-		_, err := m.Object(ctx, entry.ID, "fishops-live-test/does-not-exist")
+		_, err := m.Object(ctx, entry, "fishops-live-test/does-not-exist")
 		if remote, ok := AsRemote(err); !ok || remote.Kind != FailureObjectNotFound {
 			t.Errorf("err = %v, want object_not_found", err)
 		}
@@ -94,11 +102,11 @@ func TestLiveBucket(t *testing.T) {
 }
 
 // firstObject walks down the first folders until it finds a non-empty object.
-func firstObject(t *testing.T, m *Manager, id string) Object {
+func firstObject(t *testing.T, m *Manager, bucket store.ObjectStorageBucket) Object {
 	t.Helper()
 	prefix := ""
 	for range 10 {
-		page, err := m.List(context.Background(), id, prefix, 0, "")
+		page, err := m.List(context.Background(), bucket, prefix, 0, "")
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}

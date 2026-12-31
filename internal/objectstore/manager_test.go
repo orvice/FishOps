@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orvice/FishOps/internal/store"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -31,7 +32,10 @@ func (s *fakeStore) GetObjectStorageBucket(_ context.Context, id string) (store.
 }
 
 func (s *fakeStore) UpdateObjectStorageBucket(_ context.Context, id string, b store.ObjectStorageBucket) (store.ObjectStorageBucket, error) {
-	b.ID = id
+	if !b.UpdatedAt.Equal(s.buckets[id].UpdatedAt) {
+		return store.ObjectStorageBucket{}, store.ErrObjectStorageBucketChanged
+	}
+	b.ID, b.UpdatedAt = id, b.UpdatedAt.Add(time.Second)
 	s.buckets[id] = b
 	return b, nil
 }
@@ -46,10 +50,15 @@ type fakeClient struct {
 	cut     bool
 	err     error
 	presign PresignOptions
+	// onList runs while the provider is being asked for a listing.
+	onList func()
 }
 
 func (c *fakeClient) List(_ context.Context, loc Location, prefix string, _ int32, _ string) (Listing, error) {
 	c.calls, c.lastLoc = append(c.calls, "list "+prefix), loc
+	if c.onList != nil {
+		c.onList()
+	}
 	return c.listing, c.err
 }
 
@@ -70,28 +79,34 @@ func (c *fakeClient) PresignGet(_ context.Context, _ Location, key string, opts 
 	return "https://example.test/" + key, c.err
 }
 
+var testBucket = store.ObjectStorageBucket{
+	ID: "osb_1", Name: "prod", Provider: "wasabi", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/",
+	AccessKeyID: "AK1", SecretAccessKey: "sk1", UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+}
+
 func newTestManager() (*Manager, *fakeStore, *fakeClient) {
-	st := &fakeStore{buckets: map[string]store.ObjectStorageBucket{
-		"osb_1": {ID: "osb_1", Name: "prod", Provider: "wasabi", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/", AccessKeyID: "AK1", SecretAccessKey: "sk1"},
-	}}
+	st := &fakeStore{buckets: map[string]store.ObjectStorageBucket{testBucket.ID: testBucket}}
 	c := &fakeClient{}
 	return NewManager(st, c, slog.New(slog.DiscardHandler)), st, c
 }
 
 func validInput() BucketInput {
-	return BucketInput{Name: "prod", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/", AccessKeyID: "AK1"}
+	return BucketInput{Name: "prod", Region: "ap-northeast-1", Bucket: "logs", RootPrefix: "app/", AccessKeyID: "AK1", UpdatedAt: testBucket.UpdatedAt}
 }
 
 func TestReadsNeverLeaveTheRootPrefix(t *testing.T) {
 	ctx := context.Background()
-	for _, p := range []string{"other/file.txt", "app", "application/x.txt", "/app/x.txt", "app/../other/x.txt", "app/./x.txt", "app/..", "app/x\x00", "app/\xff", "app/" + strings.Repeat("k", 1024)} {
+	for _, p := range []string{"", "other/file.txt", "app", "application/x.txt", "/app/x.txt", "app/../other/x.txt", "app/./x.txt", "app/..", "app/x\x00", "app/\xff", "app/" + strings.Repeat("k", 1024)} {
 		m, _, c := newTestManager()
 		calls := map[string]func() error{
-			"list":     func() error { _, err := m.List(ctx, "osb_1", p, 0, ""); return err },
-			"object":   func() error { _, err := m.Object(ctx, "osb_1", p); return err },
-			"preview":  func() error { _, err := m.Preview(ctx, "osb_1", p); return err },
-			"download": func() error { _, err := m.PresignDownload(ctx, "osb_1", p); return err },
-			"image":    func() error { _, err := m.PresignImage(ctx, "osb_1", p); return err },
+			"object":   func() error { _, err := m.Object(ctx, testBucket, p); return err },
+			"preview":  func() error { _, err := m.Preview(ctx, testBucket, p); return err },
+			"download": func() error { _, err := m.PresignDownload(ctx, testBucket, p); return err },
+			"image":    func() error { _, err := m.PresignImage(ctx, testBucket, p); return err },
+		}
+		// An empty prefix is the root prefix itself.
+		if p != "" {
+			calls["list"] = func() error { _, err := m.List(ctx, testBucket, p, 0, ""); return err }
 		}
 		for name, call := range calls {
 			if err := call(); !errors.Is(err, ErrOutsideRootPrefix) && !errors.Is(err, ErrInvalidInput) {
@@ -107,7 +122,7 @@ func TestReadsNeverLeaveTheRootPrefix(t *testing.T) {
 func TestListDefaultsToTheRootPrefixAndHidesTheFolderMarker(t *testing.T) {
 	m, _, c := newTestManager()
 	c.listing = Listing{Objects: []Object{{Key: "app/"}, {Key: "app/a.txt"}}}
-	page, err := m.List(context.Background(), "osb_1", "", 0, "")
+	page, err := m.List(context.Background(), testBucket, "", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +135,7 @@ func TestListDefaultsToTheRootPrefixAndHidesTheFolderMarker(t *testing.T) {
 
 	// A partial name is a filter, so an object with exactly that name is a match.
 	c.listing = Listing{Objects: []Object{{Key: "app/a.txt"}}}
-	if page, err = m.List(context.Background(), "osb_1", "app/a.txt", 0, ""); err != nil || len(page.Objects) != 1 {
+	if page, err = m.List(context.Background(), testBucket, "app/a.txt", 0, ""); err != nil || len(page.Objects) != 1 {
 		t.Errorf("exact match: objects = %+v, err = %v", page.Objects, err)
 	}
 }
@@ -190,6 +205,54 @@ func TestUpdateVerifiesOnlyWhatMatters(t *testing.T) {
 	}
 }
 
+// Both changes below would be undone by an update that started from the older version:
+// a narrower root prefix, and a rotated key.
+func TestUpdateDoesNotUndoANewerChange(t *testing.T) {
+	newer := testBucket
+	newer.RootPrefix = "app/public/"
+	newer.AccessKeyID, newer.SecretAccessKey = "AK2", "sk2"
+	newer.UpdatedAt = testBucket.UpdatedAt.Add(time.Minute)
+
+	rename := validInput()
+	rename.Name = "new"
+	rotate := validInput()
+	rotate.AccessKeyID, rotate.SecretAccessKey = "AK3", "sk3"
+	noVersion := rename
+	noVersion.UpdatedAt = time.Time{}
+
+	tests := []struct {
+		name  string
+		input BucketInput
+		// during saves the newer version while the submitted key is being verified,
+		// instead of before the update starts.
+		during bool
+	}{
+		{"changed before the update", rename, false},
+		{"changed during verification", rotate, true},
+		{"version missing", noVersion, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, st, c := newTestManager()
+			change := func() { st.buckets["osb_1"] = newer }
+			if tt.during {
+				c.onList = change
+			} else {
+				change()
+			}
+			if _, err := m.UpdateBucket(context.Background(), "osb_1", tt.input); !errors.Is(err, store.ErrObjectStorageBucketChanged) {
+				t.Errorf("err = %v, want ErrObjectStorageBucketChanged", err)
+			}
+			if st.buckets["osb_1"] != newer {
+				t.Errorf("stored = %+v, want the newer version", st.buckets["osb_1"])
+			}
+			if verified := len(c.calls) > 0; verified != tt.during {
+				t.Errorf("verified = %v, want %v", verified, tt.during)
+			}
+		})
+	}
+}
+
 func TestInvalidBucketSettingsAreRefused(t *testing.T) {
 	for name, change := range map[string]func(*BucketInput){
 		"no name":            func(in *BucketInput) { in.Name = " " },
@@ -245,11 +308,11 @@ func TestPreviewKinds(t *testing.T) {
 func TestPresignImageRefusesDocuments(t *testing.T) {
 	m, _, c := newTestManager()
 	c.info = ObjectInfo{ContentType: "text/html"}
-	if _, err := m.PresignImage(context.Background(), "osb_1", "app/page.html"); !errors.Is(err, ErrInvalidInput) {
+	if _, err := m.PresignImage(context.Background(), testBucket, "app/page.html"); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("err = %v, want ErrInvalidInput", err)
 	}
 	// The response type comes from FishOps, not from the object.
-	if _, err := m.PresignImage(context.Background(), "osb_1", "app/really-html.png"); err != nil {
+	if _, err := m.PresignImage(context.Background(), testBucket, "app/really-html.png"); err != nil {
 		t.Fatal(err)
 	}
 	if c.presign.ContentType != "image/png" || c.presign.Expires != PresignTTL {
@@ -276,7 +339,7 @@ func TestPreviewDecodesTextAndRecognisesBinary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m, _, c := newTestManager()
 			c.data, c.cut = []byte(tt.data), tt.cut
-			got, err := m.Preview(context.Background(), "osb_1", "app/x")
+			got, err := m.Preview(context.Background(), testBucket, "app/x")
 			if err != nil {
 				t.Fatal(err)
 			}
