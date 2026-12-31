@@ -22,7 +22,7 @@ func newConsoleReadEnv(t *testing.T) *consoleK8sEnv {
 	return newConsoleK8sEnv(t)
 }
 
-// TestConsoleListResourcesIsolatesClusters walks all ten kinds through the RPC and
+// TestConsoleListResourcesIsolatesClusters walks every kind through the RPC and
 // proves the selected cluster answers.
 func TestConsoleListResourcesIsolatesClusters(t *testing.T) {
 	env := newConsoleReadEnv(t)

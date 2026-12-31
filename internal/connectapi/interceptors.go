@@ -129,8 +129,8 @@ func hasIPRotationPermission(role string, perm ipRotationPermission) bool {
 //
 // The mapping is by method, not by a blanket "admin only" rule, because
 // k8s_viewer and k8s_operator are non-admin roles that must still be able to call
-// these procedures. Anything unrecognised requires write, so a newly added
-// mutating method is safe by default rather than accidentally readable.
+// these procedures. Anything unrecognised requires exec, the highest level, so a
+// newly added method stays admin-only until it is listed here.
 func kubernetesPermission(procedure string) (k8s.Permission, bool) {
 	service, method := splitProcedure(procedure)
 	if service != "KubernetesService" {
@@ -140,12 +140,11 @@ func kubernetesPermission(procedure string) (k8s.Permission, bool) {
 	case "ListClusters", "ListResources", "GetResource", "ListResourceEvents", "GetPodLogs":
 		return k8s.PermissionRead, true
 	case "UpdateWorkloadImage", "ScaleWorkload", "RestartWorkload", "UpdateIngress":
-		// The write operations. They are listed explicitly rather than falling
-		// through to the default so the read/write split is auditable at a glance;
-		// the default still requires write, so a future method is safe by default.
 		return k8s.PermissionWrite, true
+	case "ExecPod":
+		return k8s.PermissionExec, true
 	default:
-		return k8s.PermissionWrite, true
+		return k8s.PermissionExec, true
 	}
 }
 
@@ -179,12 +178,19 @@ func requiresAdmin(procedure string) bool {
 	switch service {
 	case "SshService", "McpTokenService", "DataService", "CertificateAccessTokenService", "DNSProviderAccountService", "CertificateIssuerService", "ManagedCertificateService", "AuditLogService", "NotifyGroupService", "GrafanaAlertService", "IPRotationService", "IPRotationPolicyService", "RegistrarService":
 		return true
+	// Most of these procedures are reads, and what they read is private bucket
+	// content.
+	case "ObjectStorageService":
+		return true
 	// Kubernetes cluster connection management decides which clusters exist at
 	// all, so it is strictly admin-only. It is a separate service from
 	// KubernetesService precisely so this arm can be structural: the Kubernetes
 	// permission ladder below grants k8s_operator and k8s_viewer access to
 	// resources, never to the connections themselves.
 	case "KubernetesClusterService":
+		return true
+	// A template decides what an MCP token may run in a cluster.
+	case "KubernetesJobTemplateService":
 		return true
 	}
 	// Kubernetes access is decided by the shared permission ladder below, not by
@@ -425,6 +431,10 @@ func auditAction(procedure string) string {
 		return "execute"
 	case method == "CancelRegistrarNameserverChange":
 		return "cancel"
+	// Issuing a URL lets its holder fetch the object, so it is told apart from
+	// looking at the metadata.
+	case method == "PresignStorageObject":
+		return "presign"
 	case method == "UpsertIPRotationConfig", method == "SetIPRotationCurrentIP":
 		return "configure"
 	case method == "ExportConfig":
@@ -448,6 +458,8 @@ func auditAction(procedure string) string {
 		return "restart"
 	case method == "UpdateWorkloadImage", method == "UpdateIngress":
 		return "update"
+	case method == "ExecPod":
+		return "execute"
 	default:
 		return "read"
 	}
@@ -476,6 +488,8 @@ func auditResourceType(procedure string) string {
 		return "dns_provider_account"
 	case "RegistrarService":
 		return "registrar"
+	case "ObjectStorageService":
+		return "object_storage"
 	case "CertificateIssuerService":
 		return "certificate_issuer"
 	case "ManagedCertificateService":
@@ -509,6 +523,8 @@ func auditResourceType(procedure string) string {
 		// under the same resource type as cluster access keeps one audit filter
 		// covering both, while the action name distinguishes them.
 		return "kubernetes_cluster"
+	case "KubernetesJobTemplateService":
+		return "kubernetes_job_template"
 	default:
 		return ""
 	}
@@ -534,6 +550,10 @@ func auditResourceID(msg any) string {
 	// or cancelling, and an account id (plus a domain in metadata) when reading.
 	type registrarConfirmationID interface{ GetConfirmationId() string }
 	type registrarAccountID interface{ GetRegistrarAccountId() string }
+	type objectStorageBucketID interface{ GetObjectStorageBucketId() string }
+	type jobTemplate interface {
+		GetTemplate() *pb.KubernetesJobTemplate
+	}
 
 	if m, ok := msg.(monitorID); ok && m.GetMonitorId() != "" {
 		return m.GetMonitorId()
@@ -572,6 +592,12 @@ func auditResourceID(msg any) string {
 	}
 	if m, ok := msg.(registrarAccountID); ok && m.GetRegistrarAccountId() != "" {
 		return m.GetRegistrarAccountId()
+	}
+	if m, ok := msg.(objectStorageBucketID); ok && m.GetObjectStorageBucketId() != "" {
+		return m.GetObjectStorageBucketId()
+	}
+	if m, ok := msg.(jobTemplate); ok && m.GetTemplate().GetId() != "" {
+		return m.GetTemplate().GetId()
 	}
 	if m, ok := msg.(tokenID); ok && m.GetTokenId() != "" {
 		return m.GetTokenId()
@@ -698,6 +724,13 @@ func writeKubernetesDenialAudit(ctx context.Context, st store.Store, procedure s
 	}
 	entry := k8s.AuditEntry(principal, subject, false, k8s.ErrPermissionDenied.Error())
 	k8s.MergeAuditMetadata(&entry, map[string]string{k8s.MetadataResult: "rejected"})
+	if exec, ok := req.Any().(*pb.ExecPodRequest); ok {
+		// Which command was refused matters as much as where it was aimed.
+		k8s.MergeAuditMetadata(&entry, map[string]string{
+			"container":         exec.GetContainer(),
+			k8s.MetadataCommand: k8s.AuditCommand(exec.GetCommand()),
+		})
+	}
 
 	auditor, ok := st.(interface {
 		SaveAuditLog(context.Context, store.AuditLog) error
@@ -719,10 +752,10 @@ func writeKubernetesDenialAudit(ctx context.Context, st store.Store, procedure s
 // populated whichever call was denied.
 //
 // The procedure fills the two gaps the message alone cannot: UpdateIngressRequest has
-// no kind field (the kind is implied by the RPC), and GetPodLogsRequest names its
-// target with GetPodName rather than GetName. Without those defaults a denial row for
-// either call would have an empty resource_kind, and the log call an empty
-// resource_name — the two fields that make the row useful.
+// no kind field (the kind is implied by the RPC), and GetPodLogsRequest and
+// ExecPodRequest name their target with GetPodName rather than GetName. Without those
+// defaults a denial row for any of them would have an empty resource_kind, and the pod
+// calls an empty resource_name — the two fields that make the row useful.
 func kubernetesAuditSubject(procedure string, msg any) k8s.AuditSubject {
 	subject := k8s.AuditSubject{}
 
@@ -772,8 +805,8 @@ func kubernetesAuditSubject(procedure string, msg any) k8s.AuditSubject {
 
 // applyProcedureDefaults fills the target fields a request message does not carry.
 //
-// Two calls need it: UpdateIngressRequest has no kind field because the kind is the
-// RPC itself, and GetPodLogsRequest identifies its target as pod_name.
+// UpdateIngressRequest has no kind field because the kind is the RPC itself, and
+// GetPodLogsRequest and ExecPodRequest identify their target as pod_name.
 func applyProcedureDefaults(procedure string, msg any, subject *k8s.AuditSubject) {
 	_, method := splitProcedure(procedure)
 	switch method {
@@ -781,7 +814,7 @@ func applyProcedureDefaults(procedure string, msg any, subject *k8s.AuditSubject
 		if subject.ResourceKind == "" {
 			subject.ResourceKind = string(k8s.KindIngress)
 		}
-	case "GetPodLogs":
+	case "GetPodLogs", "ExecPod":
 		if subject.ResourceKind == "" {
 			subject.ResourceKind = string(k8s.KindPod)
 		}
@@ -855,6 +888,8 @@ func kubernetesOperation(procedure string) string {
 		return k8s.OperationRestartWorkload
 	case "UpdateIngress":
 		return k8s.OperationUpdateIngress
+	case "ExecPod":
+		return k8s.OperationExecPod
 	default:
 		return method
 	}

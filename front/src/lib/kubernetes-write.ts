@@ -16,18 +16,20 @@ import type {
 // ---- permission ----
 //
 // The console permission is derived from the session role, matching
-// k8s.ConsoleRolePermission on the server: admin and k8s_operator may write,
-// k8s_viewer may only read. The server enforces this; the UI mirrors it so an
+// k8s.ConsoleRolePermission on the server: admin may also run commands in
+// containers, k8s_operator may write, k8s_viewer may only read. The server enforces
+// this; the UI mirrors it so an
 // operator is not offered a button that is guaranteed to fail. A missing or
 // unrecognised role yields none, which hides the controls rather than showing a
 // dead one.
-export type KubernetesPermission = "none" | "read" | "write"
+export type KubernetesPermission = "none" | "read" | "write" | "exec"
 
 export function consoleKubernetesPermission(
   role: string | undefined
 ): KubernetesPermission {
   switch (role) {
     case "admin":
+      return "exec"
     case "k8s_operator":
       return "write"
     case "k8s_viewer":
@@ -38,7 +40,12 @@ export function consoleKubernetesPermission(
 }
 
 export function canWriteKubernetes(role: string | undefined): boolean {
-  return consoleKubernetesPermission(role) === "write"
+  const permission = consoleKubernetesPermission(role)
+  return permission === "write" || permission === "exec"
+}
+
+export function canExecKubernetes(role: string | undefined): boolean {
+  return consoleKubernetesPermission(role) === "exec"
 }
 
 // ---- which mutations a kind supports ----
@@ -284,13 +291,13 @@ export function rolloutConverged(
 }
 
 // shouldPollRollout decides whether the post-write view keeps refreshing. It stops
-// as soon as the rollout is complete, so a finished write does not poll forever,
+// once the rollout has completed or failed, so a settled write does not poll forever,
 // and it never polls without a rollout block (an Ingress has none).
 export function shouldPollRollout(
   rollout: WorkloadRolloutView | undefined
 ): boolean {
   if (!rollout) return false
-  return rollout.status !== "complete"
+  return rollout.status !== "complete" && rollout.status !== "failed"
 }
 
 // workloadRolloutViewFromDetail projects a detail response onto the polling view.

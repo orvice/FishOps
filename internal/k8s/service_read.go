@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"strings"
@@ -398,8 +399,10 @@ func isTransportError(err error) bool {
 		return true
 	}
 	// TLS failures and certificate errors surface as their own types, none of which
-	// implement net.Error; a context deadline is the other common transport case.
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	// implement net.Error; a context deadline and a response cut off halfway are the
+	// other common transport cases.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
 	return isTLSError(err)

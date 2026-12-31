@@ -38,9 +38,14 @@ const (
 	// changed, so an operator can restore the previous state by hand.
 	MetadataBefore = "before"
 	MetadataAfter  = "after"
-	// MetadataResult summarises the outcome beyond success/failure, e.g.
-	// "accepted" versus "observed".
+	// MetadataCommand is the command an exec ran or tried to run.
+	MetadataCommand = "command"
+	// MetadataResult is "accepted", "rejected", "unknown" when the outcome could not
+	// be determined, "preflight_passed" for a dry run, or "replayed" for a repeated
+	// Job request that created nothing.
 	MetadataResult = "result"
+	// MetadataDryRun marks a call that asked the cluster not to store anything.
+	MetadataDryRun = "dry_run"
 )
 
 // AuditSubject describes one Kubernetes operation for the audit log. It is

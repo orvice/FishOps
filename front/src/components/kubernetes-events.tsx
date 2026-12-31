@@ -105,7 +105,7 @@ export function KubernetesEvents({
               <TableBody>
                 {events.map((event, index) => (
                   <TableRow
-                    key={`${event.involved_uid}-${event.reason}-${event.last_timestamp ?? index}`}
+                    key={`${event.involved_uid}-${event.reason}-${event.last_timestamp}-${index}`}
                   >
                     <TableCell>
                       <KubernetesToneBadge tone={eventTypeTone(event.type)}>

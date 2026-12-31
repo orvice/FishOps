@@ -14,7 +14,7 @@ import (
 // a race.
 var (
 	// ErrWriteKindUnsupported reports a write against a kind this feature does not
-	// mutate. Reads cover ten kinds; writes cover four, and the difference is
+	// mutate. Reads cover eleven kinds; writes cover four, and the difference is
 	// deliberate rather than an omission.
 	ErrWriteKindUnsupported = errors.New("kubernetes kind does not support this write")
 

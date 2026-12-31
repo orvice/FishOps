@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package neoline.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/orvice/FishOps/pkg/proto/neoline/v1;neolinev1";
+
+// KubernetesJobTemplate is a one-shot Job an administrator has approved. It fixes
+// everything the Job runs; an MCP token granted the template chooses when to run
+// it and nothing else.
+message KubernetesJobTemplate {
+  string id = 1;
+  // name is unique within the cluster and namespace.
+  string name = 2;
+  string description = 3;
+  string cluster_id = 4;
+  string namespace = 5;
+  string image = 6;
+  // command replaces the image's entrypoint. It is an argument vector, not a shell
+  // line.
+  repeated string command = 7;
+  repeated string args = 8;
+  // service_account_name is the Job's identity in the cluster. When it is empty the
+  // Job gets no API credential.
+  string service_account_name = 9;
+  // timeout_seconds stops the Job when it is reached. 0 means the default, 600; the
+  // maximum is 21600.
+  int64 timeout_seconds = 10;
+  // enabled must be true for the template to run.
+  bool enabled = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+}
+
+message ListKubernetesJobTemplatesRequest {}
+
+message ListKubernetesJobTemplatesResponse {
+  repeated KubernetesJobTemplate templates = 1;
+}
+
+message CreateKubernetesJobTemplateRequest {
+  // template's id and timestamps are ignored.
+  KubernetesJobTemplate template = 1;
+}
+
+message CreateKubernetesJobTemplateResponse {
+  KubernetesJobTemplate template = 1;
+}
+
+message UpdateKubernetesJobTemplateRequest {
+  // template replaces the stored one with the same id. Its cluster_id and namespace
+  // are ignored: tokens are granted a template by id, so moving one would move
+  // their access with it.
+  KubernetesJobTemplate template = 1;
+}
+
+message UpdateKubernetesJobTemplateResponse {
+  KubernetesJobTemplate template = 1;
+}
+
+message DeleteKubernetesJobTemplateRequest {
+  string id = 1;
+}
+
+message DeleteKubernetesJobTemplateResponse {}
+
+// KubernetesJobTemplateService manages Job templates. Every method is admin only.
+service KubernetesJobTemplateService {
+  rpc ListKubernetesJobTemplates(ListKubernetesJobTemplatesRequest) returns (ListKubernetesJobTemplatesResponse) {}
+  rpc CreateKubernetesJobTemplate(CreateKubernetesJobTemplateRequest) returns (CreateKubernetesJobTemplateResponse) {}
+  rpc UpdateKubernetesJobTemplate(UpdateKubernetesJobTemplateRequest) returns (UpdateKubernetesJobTemplateResponse) {}
+  rpc DeleteKubernetesJobTemplate(DeleteKubernetesJobTemplateRequest) returns (DeleteKubernetesJobTemplateResponse) {}
+}

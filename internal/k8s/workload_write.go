@@ -31,8 +31,12 @@ import (
 
 // WorkloadWriteResult is the outcome of a workload mutation.
 type WorkloadWriteResult struct {
-	// Accepted reports that the API server accepted the write.
+	// Accepted reports that the API server accepted the write. It is false for a dry
+	// run, which stores nothing.
 	Accepted bool
+	// DryRun reports that the server validated the change without storing it. Only
+	// ResourceVersion and Changes are set then.
+	DryRun bool
 	// ResourceVersion is the object's version after the write.
 	ResourceVersion string
 	// Generation and ObservedGeneration expose whether the controller has acted.
@@ -77,6 +81,7 @@ type UpdateWorkloadImageInput struct {
 	ResourceVersion string
 	ContainerName   string
 	Image           string
+	DryRun          bool
 }
 
 // UpdateWorkloadImage sets one container's image in a workload's pod template.
@@ -99,8 +104,8 @@ func UpdateWorkloadImage(ctx context.Context, client kubernetes.Interface, in Up
 	}
 
 	return mutateWorkload(ctx, client, workloadTarget{
-		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion,
-	}, func(current workloadObject) ([]FieldChange, error) {
+		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
+	}, func(current workloadObject) error {
 		containers := current.podContainers()
 		index := -1
 		names := make([]string, 0, len(containers))
@@ -111,19 +116,14 @@ func UpdateWorkloadImage(ctx context.Context, client kubernetes.Interface, in Up
 			}
 		}
 		if index < 0 {
-			return nil, fmt.Errorf("%w: %q is not a container of %s %q; available: %s",
+			return fmt.Errorf("%w: %q is not a container of %s %q; available: %s",
 				ErrContainerNotInWorkload, containerName, kind, in.Name, strings.Join(names, ", "))
 		}
-		before := containers[index].Image
-		if before == image {
-			return nil, fmt.Errorf("%w: container %q already runs image %q", ErrWriteFieldUnchanged, containerName, image)
+		if containers[index].Image == image {
+			return fmt.Errorf("%w: container %q already runs image %q", ErrWriteFieldUnchanged, containerName, image)
 		}
 		current.setContainerImage(index, image)
-		return []FieldChange{{
-			Field:  fmt.Sprintf("containers[%s].image", containerName),
-			Before: before,
-			After:  image,
-		}}, nil
+		return nil
 	})
 }
 
@@ -135,6 +135,7 @@ type ScaleWorkloadInput struct {
 	Kind            string
 	ResourceVersion string
 	Replicas        int32
+	DryRun          bool
 }
 
 // ScaleWorkload sets a Deployment's or StatefulSet's replica count.
@@ -155,18 +156,13 @@ func ScaleWorkload(ctx context.Context, client kubernetes.Interface, in ScaleWor
 	}
 
 	return mutateWorkload(ctx, client, workloadTarget{
-		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion,
-	}, func(current workloadObject) ([]FieldChange, error) {
-		before := current.replicas()
-		if before == in.Replicas {
-			return nil, fmt.Errorf("%w: %s %q already has %d replica(s)", ErrWriteFieldUnchanged, kind, in.Name, in.Replicas)
+		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
+	}, func(current workloadObject) error {
+		if current.replicas() == in.Replicas {
+			return fmt.Errorf("%w: %s %q already has %d replica(s)", ErrWriteFieldUnchanged, kind, in.Name, in.Replicas)
 		}
 		current.setReplicas(in.Replicas)
-		return []FieldChange{{
-			Field:  "replicas",
-			Before: fmt.Sprintf("%d", before),
-			After:  fmt.Sprintf("%d", in.Replicas),
-		}}, nil
+		return nil
 	})
 }
 
@@ -177,6 +173,7 @@ type RestartWorkloadInput struct {
 	Name            string
 	Kind            string
 	ResourceVersion string
+	DryRun          bool
 }
 
 // RestartWorkload triggers a rolling restart by writing the standard
@@ -190,20 +187,13 @@ func RestartWorkload(ctx context.Context, client kubernetes.Interface, in Restar
 	if err != nil {
 		return WorkloadWriteResult{}, err
 	}
-	// The timestamp is the value of the change, so it is computed once and
-	// recorded in the audit row rather than generated twice.
 	restartedAt := time.Now().UTC().Format(time.RFC3339)
 
 	return mutateWorkload(ctx, client, workloadTarget{
-		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion,
-	}, func(current workloadObject) ([]FieldChange, error) {
-		before := current.restartedAt()
+		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
+	}, func(current workloadObject) error {
 		current.setRestartedAt(restartedAt)
-		return []FieldChange{{
-			Field:  "template.annotations[" + restartedAtAnnotation + "]",
-			Before: before,
-			After:  restartedAt,
-		}}, nil
+		return nil
 	})
 }
 
@@ -216,6 +206,16 @@ type workloadTarget struct {
 	Namespace       string
 	Name            string
 	ResourceVersion string
+	DryRun          bool
+}
+
+// updateOptions asks the API server to run every check, admission included, and
+// then discard the result when dryRun is set.
+func updateOptions(dryRun bool) metav1.UpdateOptions {
+	if dryRun {
+		return metav1.UpdateOptions{DryRun: []string{metav1.DryRunAll}}
+	}
+	return metav1.UpdateOptions{}
 }
 
 // parseWorkloadWriteKind restricts writes to the three kinds this feature mutates.
@@ -258,7 +258,7 @@ type containerRef struct {
 }
 
 // mutateWorkload runs the shared read-verify-mutate-update-readback sequence.
-func mutateWorkload(ctx context.Context, client kubernetes.Interface, target workloadTarget, mutate func(workloadObject) ([]FieldChange, error)) (WorkloadWriteResult, error) {
+func mutateWorkload(ctx context.Context, client kubernetes.Interface, target workloadTarget, mutate func(workloadObject) error) (WorkloadWriteResult, error) {
 	if client == nil {
 		return WorkloadWriteResult{}, ErrRegistryNotConfigured
 	}
@@ -274,8 +274,8 @@ func mutateWorkload(ctx context.Context, client kubernetes.Interface, target wor
 		return WorkloadWriteResult{}, err
 	}
 
-	changes, err := mutate(current)
-	if err != nil {
+	before := writableFields(target.Kind, current)
+	if err := mutate(current); err != nil {
 		return WorkloadWriteResult{}, err
 	}
 
@@ -283,8 +283,55 @@ func mutateWorkload(ctx context.Context, client kubernetes.Interface, target wor
 	if err != nil {
 		return WorkloadWriteResult{}, err
 	}
+	// The changes come from the server's answer rather than the request, so a value
+	// that an admission webhook rewrote is reported and audited as it was stored.
+	changes := diffFields(before, writableFields(target.Kind, updated))
+	if target.DryRun {
+		return WorkloadWriteResult{DryRun: true, ResourceVersion: target.ResourceVersion, Changes: changes}, nil
+	}
 
 	return buildWorkloadResult(ctx, client, target, updated, changes)
+}
+
+// fieldValue is one field this feature can change.
+type fieldValue struct{ field, value string }
+
+// writableFields lists every field the workload writes can change. A DaemonSet has
+// no replica count to change.
+func writableFields(kind Kind, workload workloadObject) []fieldValue {
+	var out []fieldValue
+	for _, container := range workload.podContainers() {
+		out = append(out, fieldValue{imageField(container.Name), container.Image})
+	}
+	if kind != KindDaemonSet {
+		out = append(out, fieldValue{replicasField, fmt.Sprintf("%d", workload.replicas())})
+	}
+	return append(out, fieldValue{restartedAtField, workload.restartedAt()})
+}
+
+const (
+	replicasField    = "replicas"
+	restartedAtField = "template.annotations[" + restartedAtAnnotation + "]"
+)
+
+func imageField(container string) string {
+	return fmt.Sprintf("containers[%s].image", container)
+}
+
+// diffFields pairs the two lists by field name, because admission may add a
+// container.
+func diffFields(before, after []fieldValue) []FieldChange {
+	old := make(map[string]string, len(before))
+	for _, field := range before {
+		old[field.field] = field.value
+	}
+	var out []FieldChange
+	for _, field := range after {
+		if previous := old[field.field]; previous != field.value {
+			out = append(out, FieldChange{Field: field.field, Before: previous, After: field.value})
+		}
+	}
+	return out
 }
 
 // validateWriteTarget enforces the three target fields every write needs.
@@ -347,19 +394,19 @@ func getWorkload(ctx context.Context, client kubernetes.Interface, target worklo
 func updateWorkload(ctx context.Context, client kubernetes.Interface, target workloadTarget, current workloadObject) (workloadObject, error) {
 	switch obj := current.(type) {
 	case *deploymentWorkload:
-		updated, err := client.AppsV1().Deployments(target.Namespace).Update(ctx, obj.obj, metav1.UpdateOptions{})
+		updated, err := client.AppsV1().Deployments(target.Namespace).Update(ctx, obj.obj, updateOptions(target.DryRun))
 		if err != nil {
 			return nil, translateWriteError(ctx, client, target, err)
 		}
 		return &deploymentWorkload{obj: updated}, nil
 	case *statefulSetWorkload:
-		updated, err := client.AppsV1().StatefulSets(target.Namespace).Update(ctx, obj.obj, metav1.UpdateOptions{})
+		updated, err := client.AppsV1().StatefulSets(target.Namespace).Update(ctx, obj.obj, updateOptions(target.DryRun))
 		if err != nil {
 			return nil, translateWriteError(ctx, client, target, err)
 		}
 		return &statefulSetWorkload{obj: updated}, nil
 	case *daemonSetWorkload:
-		updated, err := client.AppsV1().DaemonSets(target.Namespace).Update(ctx, obj.obj, metav1.UpdateOptions{})
+		updated, err := client.AppsV1().DaemonSets(target.Namespace).Update(ctx, obj.obj, updateOptions(target.DryRun))
 		if err != nil {
 			return nil, translateWriteError(ctx, client, target, err)
 		}
@@ -460,7 +507,7 @@ func (w *deploymentWorkload) rolloutStatus() RolloutStatus {
 		UpdatedReplicas:    w.obj.Status.UpdatedReplicas,
 		ReadyReplicas:      w.obj.Status.ReadyReplicas,
 		AvailableReplicas:  w.obj.Status.AvailableReplicas,
-		Status:             rolloutStatus(desired, w.obj.Status.UpdatedReplicas, w.obj.Status.ReadyReplicas, w.obj.Status.AvailableReplicas),
+		Status:             deploymentRollout(w.obj),
 		Generation:         w.obj.Generation,
 		ObservedGeneration: w.obj.Status.ObservedGeneration,
 	}
@@ -496,7 +543,7 @@ func (w *statefulSetWorkload) rolloutStatus() RolloutStatus {
 		UpdatedReplicas:    w.obj.Status.UpdatedReplicas,
 		ReadyReplicas:      w.obj.Status.ReadyReplicas,
 		AvailableReplicas:  w.obj.Status.AvailableReplicas,
-		Status:             rolloutStatus(desired, w.obj.Status.UpdatedReplicas, w.obj.Status.ReadyReplicas, w.obj.Status.AvailableReplicas),
+		Status:             statefulSetRollout(w.obj),
 		Generation:         w.obj.Generation,
 		ObservedGeneration: w.obj.Status.ObservedGeneration,
 	}
@@ -533,7 +580,7 @@ func (w *daemonSetWorkload) rolloutStatus() RolloutStatus {
 		UpdatedReplicas:    w.obj.Status.UpdatedNumberScheduled,
 		ReadyReplicas:      w.obj.Status.NumberReady,
 		AvailableReplicas:  w.obj.Status.NumberAvailable,
-		Status:             rolloutStatus(desired, w.obj.Status.UpdatedNumberScheduled, w.obj.Status.NumberReady, w.obj.Status.NumberAvailable),
+		Status:             daemonSetRollout(w.obj),
 		Generation:         w.obj.Generation,
 		ObservedGeneration: w.obj.Status.ObservedGeneration,
 	}

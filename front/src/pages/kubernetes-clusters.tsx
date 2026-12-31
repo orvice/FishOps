@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
   CircleSlash,
+  ListChecks,
   LoaderCircle,
   Pencil,
   Plug,
@@ -439,10 +440,18 @@ function PageHeader({
           </Link>
         </Button>
         {canManage ? (
-          <Button size="sm" onClick={onAdd}>
-            <Plus className="size-4" />
-            添加集群
-          </Button>
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link to={kubernetesPaths.jobTemplates}>
+                <ListChecks className="size-4" />
+                Job 模板
+              </Link>
+            </Button>
+            <Button size="sm" onClick={onAdd}>
+              <Plus className="size-4" />
+              添加集群
+            </Button>
+          </>
         ) : null}
       </div>
     </div>

@@ -16,6 +16,7 @@ import (
 	"github.com/orvice/FishOps/internal/iprotation/executor"
 	"github.com/orvice/FishOps/internal/iprotation/policy/automation"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/objectstore"
 	"github.com/orvice/FishOps/internal/ophistory"
 	"github.com/orvice/FishOps/internal/registrar"
 	nlssh "github.com/orvice/FishOps/internal/ssh"
@@ -48,6 +49,9 @@ type Service struct {
 	// in the same way: without it every management procedure fails closed rather
 	// than reporting an empty cluster list.
 	kubernetesClusters *k8s.ClusterManager
+	// kubernetesJobTemplates backs the admin KubernetesJobTemplateService and checks
+	// the templates granted to MCP tokens. Without it both fail closed.
+	kubernetesJobTemplates *k8s.JobTemplateManager
 	// ipRotationPolicySvc backs the IPRotationPolicyService. It is nil when the
 	// automation surface is switched off (ip_rotation_policy.disabled or no
 	// executor), in which case every procedure answers failed_precondition rather
@@ -63,6 +67,9 @@ type Service struct {
 	// failed_precondition instead of an empty account list that would read as "no
 	// accounts configured".
 	registrar *registrar.Manager
+	// objectStorage backs the ObjectStorageService. It is optional; without it
+	// every procedure answers failed_precondition.
+	objectStorage *objectstore.Manager
 }
 
 // Option customises the Connect service at registration time. Options are
@@ -94,12 +101,24 @@ func WithKubernetesClusterManager(manager *k8s.ClusterManager) Option {
 	return func(s *Service) { s.kubernetesClusters = manager }
 }
 
+// WithKubernetesJobTemplates attaches the Job template manager, enabling the admin
+// KubernetesJobTemplateService handlers.
+func WithKubernetesJobTemplates(manager *k8s.JobTemplateManager) Option {
+	return func(s *Service) { s.kubernetesJobTemplates = manager }
+}
+
 // WithRegistrar attaches the registrar nameserver-delegation manager, enabling
 // the admin RegistrarService handlers. Without it every registrar procedure
 // answers failed_precondition, which is a precise answer; an empty account list
 // would read as "registrar management is configured and has no accounts".
 func WithRegistrar(manager *registrar.Manager) Option {
 	return func(s *Service) { s.registrar = manager }
+}
+
+// WithObjectStorage attaches the bucket browser, enabling the admin
+// ObjectStorageService handlers.
+func WithObjectStorage(manager *objectstore.Manager) Option {
+	return func(s *Service) { s.objectStorage = manager }
 }
 
 // IPRotationPolicyDeps is the automation policy surface's wiring.
@@ -193,6 +212,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// interceptors as every other service; an unwired deployment answers
 	// failed_precondition rather than serving an empty account list.
 	mux.Handle(neolinev1connect.NewRegistrarServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewObjectStorageServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateIssuerServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewManagedCertificateServiceHandler(svc, handlerOpts))
 	mux.Handle(neolinev1connect.NewCertificateAccessTokenServiceHandler(svc, handlerOpts))
@@ -220,6 +240,7 @@ func Register(r *gin.Engine, st store.Store, certMgr *certmanager.Manager, ssh *
 	// requiresAdmin arm rejects every non-admin role, and the domain manager
 	// repeats the check so a second entrypoint cannot forget it.
 	mux.Handle(neolinev1connect.NewKubernetesClusterServiceHandler(svc, handlerOpts))
+	mux.Handle(neolinev1connect.NewKubernetesJobTemplateServiceHandler(svc, handlerOpts))
 
 	certDistSvc := &ServerCertService{parent: svc}
 	certDistOpts := connect.WithInterceptors(

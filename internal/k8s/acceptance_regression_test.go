@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orvice/FishOps/internal/k8s/k8stest"
 	"github.com/orvice/FishOps/internal/store"
 )
 
@@ -423,7 +424,7 @@ func TestCrossClusterReadsShareNoCredential(t *testing.T) {
 
 // TestEveryKindIsReachableInBothClusters is the coverage table as a test.
 //
-// The spec asks that every one of the ten kinds be reachable in both clusters with
+// The spec asks that every one of the kinds be reachable in both clusters with
 // the same names. Asserting it here means a future kind that forgets to route by
 // cluster fails a single obvious test rather than being found in review.
 func TestEveryKindIsReachableInBothClusters(t *testing.T) {
@@ -432,8 +433,8 @@ func TestEveryKindIsReachableInBothClusters(t *testing.T) {
 	ctx := context.Background()
 
 	kinds := SupportedKinds()
-	if len(kinds) != 10 {
-		t.Fatalf("supported kinds = %d, want the closed set of 10", len(kinds))
+	if len(kinds) != 11 {
+		t.Fatalf("supported kinds = %d, want the closed set of 11", len(kinds))
 	}
 
 	for _, clusterID := range []string{"air", "tiger"} {
@@ -704,6 +705,12 @@ func TestAuditRowCountPerOperation(t *testing.T) {
 				Kind: string(KindDeployment), ResourceVersion: version,
 			}); err != nil {
 				t.Fatalf("restart: %v", err)
+			}
+		}},
+		{"exec_pod", func(t *testing.T, svc *Service) {
+			f.air.serveExec(overWebSocket(k8stest.Outcome{Stdout: "ok"}))
+			if _, err := svc.ExecPod(ctx, execPrincipal(), execInput("id")); err != nil {
+				t.Fatalf("exec: %v", err)
 			}
 		}},
 		{"update_ingress", func(t *testing.T, svc *Service) {

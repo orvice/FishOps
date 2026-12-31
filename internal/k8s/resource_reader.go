@@ -274,6 +274,17 @@ func listSummaries(ctx context.Context, client kubernetes.Interface, kind Kind, 
 		}
 		return out, nil
 
+	case KindPersistentVolumeClaim:
+		list, err := client.CoreV1().PersistentVolumeClaims(namespace).List(ctx, listOptions())
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ResourceSummary, 0, len(list.Items))
+		for i := range list.Items {
+			out = append(out, volumeClaimSummary(&list.Items[i]))
+		}
+		return out, nil
+
 	default:
 		return nil, ErrKindUnsupported
 	}
@@ -396,6 +407,19 @@ func GetResource(ctx context.Context, client kubernetes.Interface, kind Kind, na
 			return Resource{}, err
 		}
 		return ingressResource(obj), nil
+
+	case KindPersistentVolumeClaim:
+		obj, err := client.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return Resource{}, err
+		}
+		res := volumeClaimResource(obj)
+		pods, err := podsMountingClaim(ctx, client, namespace, name)
+		if err != nil {
+			return Resource{}, err
+		}
+		res.RelatedPods = pods
+		return res, nil
 
 	default:
 		return Resource{}, ErrKindUnsupported
@@ -571,25 +595,6 @@ func imagesFromContainers(containers []Container) []string {
 // replicasStatus renders "ready/desired" for a workload summary.
 func replicasStatus(ready, desired int32) string {
 	return fmt.Sprintf("%d/%d ready", ready, desired)
-}
-
-// rolloutStatus derives a rollout verdict from replica counters.
-//
-// The verdict is computed rather than copied from a condition because the
-// condition list differs across kinds and API server versions; the counters are
-// the fields every workload kind reports.
-func rolloutStatus(desired, updated, ready, available int32) string {
-	switch {
-	case desired == 0:
-		// A scaled-to-zero workload has nothing to roll out.
-		return "complete"
-	case updated < desired:
-		return "in_progress"
-	case ready < desired || available < desired:
-		return "in_progress"
-	default:
-		return "complete"
-	}
 }
 
 // selectorString renders a label selector for display.

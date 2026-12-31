@@ -14,13 +14,17 @@ message McpToken {
   string prefix = 3;
   google.protobuf.Timestamp created_at = 4;
   google.protobuf.Timestamp last_used_at = 5;
-  // k8s_permission is the token's Kubernetes access level: "none", "read" or
-  // "write". Tokens issued before this field existed report "none".
+  // k8s_permission is the token's Kubernetes access level: "none", "read",
+  // "write" or "exec". Each level includes the ones before it. Tokens issued
+  // before this field existed report "none".
   string k8s_permission = 6;
   // allowed_clusters is the explicit Kubernetes cluster allowlist. Empty means
   // no clusters; it is never a wildcard. The value "*" means every enabled
   // cluster and must be granted deliberately.
   repeated string allowed_clusters = 7;
+  // allowed_job_templates lists the ids of the Kubernetes Job templates the token
+  // may run. No permission level includes any, and there is no wildcard.
+  repeated string allowed_job_templates = 8;
 }
 
 message ListMcpTokensRequest {}
@@ -37,6 +41,9 @@ message CreateMcpTokenRequest {
   // allowed_clusters is the cluster allowlist to grant with that permission.
   // Ignored when k8s_permission is empty or "none".
   repeated string allowed_clusters = 3;
+  // allowed_job_templates is granted in the same way. Each template must exist and
+  // run on an allowed cluster.
+  repeated string allowed_job_templates = 4;
 }
 
 message CreateMcpTokenResponse {
@@ -50,15 +57,17 @@ message DeleteMcpTokenRequest {
 
 message DeleteMcpTokenResponse {}
 
-// UpdateMcpTokenK8sAccessRequest replaces a token's Kubernetes permission and
-// cluster allowlist together, so a permission is never left pointing at a stale
-// cluster list.
+// UpdateMcpTokenK8sAccessRequest replaces a token's whole Kubernetes grant, so a
+// permission is never left pointing at a stale list. The token's secret does not
+// change, and the next MCP request uses the new grant.
 message UpdateMcpTokenK8sAccessRequest {
   string token_id = 1;
-  // k8s_permission must be "none", "read" or "write".
+  // k8s_permission must be "none", "read", "write" or "exec".
   string k8s_permission = 2;
   // allowed_clusters replaces the allowlist. Empty clears it.
   repeated string allowed_clusters = 3;
+  // allowed_job_templates replaces the template allowlist. Empty clears it.
+  repeated string allowed_job_templates = 4;
 }
 
 message UpdateMcpTokenK8sAccessResponse {

@@ -22,8 +22,11 @@ import { AuditLogsPage } from "./pages/audit-logs"
 import { KubernetesPage } from "./pages/kubernetes"
 import { KubernetesDetailPage } from "./pages/kubernetes-detail"
 import { KubernetesClustersPage } from "./pages/kubernetes-clusters"
+import { KubernetesJobTemplatesPage } from "./pages/kubernetes-job-templates"
 import { RegistrarAccountsPage } from "./pages/registrar-accounts"
 import { RegistrarDomainsPage } from "./pages/registrar-domains"
+import { ObjectStoragePage } from "./pages/object-storage"
+import { ObjectStorageBrowserPage } from "./pages/object-storage-browser"
 
 function LoadingScreen() {
   return (
@@ -159,6 +162,22 @@ export function App() {
           }
         />
         <Route
+          path="/object-storage"
+          element={
+            <RequireAuth>
+              <ObjectStoragePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/object-storage/:bucketId"
+          element={
+            <RequireAuth>
+              <ObjectStorageBrowserPage />
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/mcp"
           element={
             <RequireAuth>
@@ -197,6 +216,14 @@ export function App() {
           element={
             <RequireAuth>
               <KubernetesClustersPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/kubernetes/clusters/job-templates"
+          element={
+            <RequireAuth>
+              <KubernetesJobTemplatesPage />
             </RequireAuth>
           }
         />

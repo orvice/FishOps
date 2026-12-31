@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file neoline/v1/mcp_token.proto.
  */
 export const file_neoline_v1_mcp_token: GenFile = /*@__PURE__*/
-  fileDesc("ChpuZW9saW5lL3YxL21jcF90b2tlbi5wcm90bxIKbmVvbGluZS52MSLIAQoITWNwVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZwcmVmaXgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIWCg5rOHNfcGVybWlzc2lvbhgGIAEoCRIYChBhbGxvd2VkX2NsdXN0ZXJzGAcgAygJIhYKFExpc3RNY3BUb2tlbnNSZXF1ZXN0Ij0KFUxpc3RNY3BUb2tlbnNSZXNwb25zZRIkCgZ0b2tlbnMYASADKAsyFC5uZW9saW5lLnYxLk1jcFRva2VuIlcKFUNyZWF0ZU1jcFRva2VuUmVxdWVzdBIMCgRuYW1lGAEgASgJEhYKDms4c19wZXJtaXNzaW9uGAIgASgJEhgKEGFsbG93ZWRfY2x1c3RlcnMYAyADKAkiTQoWQ3JlYXRlTWNwVG9rZW5SZXNwb25zZRIjCgV0b2tlbhgBIAEoCzIULm5lb2xpbmUudjEuTWNwVG9rZW4SDgoGc2VjcmV0GAIgASgJIikKFURlbGV0ZU1jcFRva2VuUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCSIYChZEZWxldGVNY3BUb2tlblJlc3BvbnNlImQKHlVwZGF0ZU1jcFRva2VuSzhzQWNjZXNzUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIWCg5rOHNfcGVybWlzc2lvbhgCIAEoCRIYChBhbGxvd2VkX2NsdXN0ZXJzGAMgAygJIkYKH1VwZGF0ZU1jcFRva2VuSzhzQWNjZXNzUmVzcG9uc2USIwoFdG9rZW4YASABKAsyFC5uZW9saW5lLnYxLk1jcFRva2VuMpUDCg9NY3BUb2tlblNlcnZpY2USVgoNTGlzdE1jcFRva2VucxIgLm5lb2xpbmUudjEuTGlzdE1jcFRva2Vuc1JlcXVlc3QaIS5uZW9saW5lLnYxLkxpc3RNY3BUb2tlbnNSZXNwb25zZSIAElkKDkNyZWF0ZU1jcFRva2VuEiEubmVvbGluZS52MS5DcmVhdGVNY3BUb2tlblJlcXVlc3QaIi5uZW9saW5lLnYxLkNyZWF0ZU1jcFRva2VuUmVzcG9uc2UiABJZCg5EZWxldGVNY3BUb2tlbhIhLm5lb2xpbmUudjEuRGVsZXRlTWNwVG9rZW5SZXF1ZXN0GiIubmVvbGluZS52MS5EZWxldGVNY3BUb2tlblJlc3BvbnNlIgASdAoXVXBkYXRlTWNwVG9rZW5LOHNBY2Nlc3MSKi5uZW9saW5lLnYxLlVwZGF0ZU1jcFRva2VuSzhzQWNjZXNzUmVxdWVzdBorLm5lb2xpbmUudjEuVXBkYXRlTWNwVG9rZW5LOHNBY2Nlc3NSZXNwb25zZSIAQjpaOGdpdGh1Yi5jb20vb3J2aWNlL0Zpc2hPcHMvcGtnL3Byb3RvL25lb2xpbmUvdjE7bmVvbGluZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChpuZW9saW5lL3YxL21jcF90b2tlbi5wcm90bxIKbmVvbGluZS52MSLnAQoITWNwVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZwcmVmaXgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIWCg5rOHNfcGVybWlzc2lvbhgGIAEoCRIYChBhbGxvd2VkX2NsdXN0ZXJzGAcgAygJEh0KFWFsbG93ZWRfam9iX3RlbXBsYXRlcxgIIAMoCSIWChRMaXN0TWNwVG9rZW5zUmVxdWVzdCI9ChVMaXN0TWNwVG9rZW5zUmVzcG9uc2USJAoGdG9rZW5zGAEgAygLMhQubmVvbGluZS52MS5NY3BUb2tlbiJ2ChVDcmVhdGVNY3BUb2tlblJlcXVlc3QSDAoEbmFtZRgBIAEoCRIWCg5rOHNfcGVybWlzc2lvbhgCIAEoCRIYChBhbGxvd2VkX2NsdXN0ZXJzGAMgAygJEh0KFWFsbG93ZWRfam9iX3RlbXBsYXRlcxgEIAMoCSJNChZDcmVhdGVNY3BUb2tlblJlc3BvbnNlEiMKBXRva2VuGAEgASgLMhQubmVvbGluZS52MS5NY3BUb2tlbhIOCgZzZWNyZXQYAiABKAkiKQoVRGVsZXRlTWNwVG9rZW5SZXF1ZXN0EhAKCHRva2VuX2lkGAEgASgJIhgKFkRlbGV0ZU1jcFRva2VuUmVzcG9uc2UigwEKHlVwZGF0ZU1jcFRva2VuSzhzQWNjZXNzUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIWCg5rOHNfcGVybWlzc2lvbhgCIAEoCRIYChBhbGxvd2VkX2NsdXN0ZXJzGAMgAygJEh0KFWFsbG93ZWRfam9iX3RlbXBsYXRlcxgEIAMoCSJGCh9VcGRhdGVNY3BUb2tlbks4c0FjY2Vzc1Jlc3BvbnNlEiMKBXRva2VuGAEgASgLMhQubmVvbGluZS52MS5NY3BUb2tlbjKVAwoPTWNwVG9rZW5TZXJ2aWNlElYKDUxpc3RNY3BUb2tlbnMSIC5uZW9saW5lLnYxLkxpc3RNY3BUb2tlbnNSZXF1ZXN0GiEubmVvbGluZS52MS5MaXN0TWNwVG9rZW5zUmVzcG9uc2UiABJZCg5DcmVhdGVNY3BUb2tlbhIhLm5lb2xpbmUudjEuQ3JlYXRlTWNwVG9rZW5SZXF1ZXN0GiIubmVvbGluZS52MS5DcmVhdGVNY3BUb2tlblJlc3BvbnNlIgASWQoORGVsZXRlTWNwVG9rZW4SIS5uZW9saW5lLnYxLkRlbGV0ZU1jcFRva2VuUmVxdWVzdBoiLm5lb2xpbmUudjEuRGVsZXRlTWNwVG9rZW5SZXNwb25zZSIAEnQKF1VwZGF0ZU1jcFRva2VuSzhzQWNjZXNzEioubmVvbGluZS52MS5VcGRhdGVNY3BUb2tlbks4c0FjY2Vzc1JlcXVlc3QaKy5uZW9saW5lLnYxLlVwZGF0ZU1jcFRva2VuSzhzQWNjZXNzUmVzcG9uc2UiAEI6WjhnaXRodWIuY29tL29ydmljZS9GaXNoT3BzL3BrZy9wcm90by9uZW9saW5lL3YxO25lb2xpbmV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * McpToken is an issued MCP API token. The plaintext secret is returned only
@@ -47,8 +47,9 @@ export type McpToken = Message<"neoline.v1.McpToken"> & {
   lastUsedAt?: Timestamp | undefined;
 
   /**
-   * k8s_permission is the token's Kubernetes access level: "none", "read" or
-   * "write". Tokens issued before this field existed report "none".
+   * k8s_permission is the token's Kubernetes access level: "none", "read",
+   * "write" or "exec". Each level includes the ones before it. Tokens issued
+   * before this field existed report "none".
    *
    * @generated from field: string k8s_permission = 6;
    */
@@ -62,6 +63,14 @@ export type McpToken = Message<"neoline.v1.McpToken"> & {
    * @generated from field: repeated string allowed_clusters = 7;
    */
   allowedClusters: string[];
+
+  /**
+   * allowed_job_templates lists the ids of the Kubernetes Job templates the token
+   * may run. No permission level includes any, and there is no wildcard.
+   *
+   * @generated from field: repeated string allowed_job_templates = 8;
+   */
+  allowedJobTemplates: string[];
 };
 
 /**
@@ -125,6 +134,14 @@ export type CreateMcpTokenRequest = Message<"neoline.v1.CreateMcpTokenRequest"> 
    * @generated from field: repeated string allowed_clusters = 3;
    */
   allowedClusters: string[];
+
+  /**
+   * allowed_job_templates is granted in the same way. Each template must exist and
+   * run on an allowed cluster.
+   *
+   * @generated from field: repeated string allowed_job_templates = 4;
+   */
+  allowedJobTemplates: string[];
 };
 
 /**
@@ -187,9 +204,9 @@ export const DeleteMcpTokenResponseSchema: GenMessage<DeleteMcpTokenResponse> = 
   messageDesc(file_neoline_v1_mcp_token, 6);
 
 /**
- * UpdateMcpTokenK8sAccessRequest replaces a token's Kubernetes permission and
- * cluster allowlist together, so a permission is never left pointing at a stale
- * cluster list.
+ * UpdateMcpTokenK8sAccessRequest replaces a token's whole Kubernetes grant, so a
+ * permission is never left pointing at a stale list. The token's secret does not
+ * change, and the next MCP request uses the new grant.
  *
  * @generated from message neoline.v1.UpdateMcpTokenK8sAccessRequest
  */
@@ -200,7 +217,7 @@ export type UpdateMcpTokenK8sAccessRequest = Message<"neoline.v1.UpdateMcpTokenK
   tokenId: string;
 
   /**
-   * k8s_permission must be "none", "read" or "write".
+   * k8s_permission must be "none", "read", "write" or "exec".
    *
    * @generated from field: string k8s_permission = 2;
    */
@@ -212,6 +229,13 @@ export type UpdateMcpTokenK8sAccessRequest = Message<"neoline.v1.UpdateMcpTokenK
    * @generated from field: repeated string allowed_clusters = 3;
    */
   allowedClusters: string[];
+
+  /**
+   * allowed_job_templates replaces the template allowlist. Empty clears it.
+   *
+   * @generated from field: repeated string allowed_job_templates = 4;
+   */
+  allowedJobTemplates: string[];
 };
 
 /**

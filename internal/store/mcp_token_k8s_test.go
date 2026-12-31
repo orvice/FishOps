@@ -16,7 +16,7 @@ import (
 
 // TestK8sAccessUpdateSetsPermissionAndClusters pins the successful shape.
 func TestK8sAccessUpdateSetsPermissionAndClusters(t *testing.T) {
-	update := buildK8sAccessUpdate("write", []string{"air", "tiger"})
+	update := buildK8sAccessUpdate(McpTokenK8sAccess{Permission: "write", Clusters: []string{"air", "tiger"}, JobTemplates: []string{"kjt_1"}})
 
 	set, ok := update["$set"].(bson.M)
 	if !ok {
@@ -29,6 +29,9 @@ func TestK8sAccessUpdateSetsPermissionAndClusters(t *testing.T) {
 	if !ok || len(clusters) != 2 || clusters[0] != "air" || clusters[1] != "tiger" {
 		t.Errorf("allowed_clusters = %v", set["allowed_clusters"])
 	}
+	if templates, ok := set["allowed_job_templates"].([]string); !ok || len(templates) != 1 || templates[0] != "kjt_1" {
+		t.Errorf("allowed_job_templates = %v", set["allowed_job_templates"])
+	}
 	if _, unset := update["$unset"]; unset {
 		t.Error("a non-empty allowlist must not be unset")
 	}
@@ -38,7 +41,7 @@ func TestK8sAccessUpdateSetsPermissionAndClusters(t *testing.T) {
 // removed rather than stored as an empty array, so it is indistinguishable from a
 // historical document — both mean "no clusters".
 func TestK8sAccessUpdateWithNoClustersUnsetsTheField(t *testing.T) {
-	update := buildK8sAccessUpdate("none", nil)
+	update := buildK8sAccessUpdate(McpTokenK8sAccess{Permission: "none"})
 
 	set, ok := update["$set"].(bson.M)
 	if !ok {
@@ -57,12 +60,15 @@ func TestK8sAccessUpdateWithNoClustersUnsetsTheField(t *testing.T) {
 	if _, present := unset["allowed_clusters"]; !present {
 		t.Error("an empty allowlist must unset allowed_clusters")
 	}
+	if _, present := unset["allowed_job_templates"]; !present {
+		t.Error("an empty allowlist must unset allowed_job_templates")
+	}
 }
 
 // TestValidK8sPermissionIsAClosedSet proves an empty or unknown value can never be
 // persisted, so a missing field cannot look like a deliberate grant.
 func TestValidK8sPermissionIsAClosedSet(t *testing.T) {
-	for _, value := range []string{"none", "read", "write"} {
+	for _, value := range []string{"none", "read", "write", "exec"} {
 		if !validMcpTokenK8sPermission(value) {
 			t.Errorf("%q must be accepted", value)
 		}
@@ -80,7 +86,7 @@ func TestUpdateMcpTokenK8sAccessRejectsInvalidPermission(t *testing.T) {
 	// A nil MongoStore would panic if the method touched the collection, so a
 	// clean sentinel here also proves no query was attempted.
 	var s *MongoStore
-	_, err := s.UpdateMcpTokenK8sAccess(context.Background(), "tok_1", "superuser", []string{"air"})
+	_, err := s.UpdateMcpTokenK8sAccess(context.Background(), "tok_1", McpTokenK8sAccess{Permission: "superuser", Clusters: []string{"air"}})
 	if !errors.Is(err, ErrMcpTokenK8sPermissionInvalid) {
 		t.Fatalf("update: %v, want ErrMcpTokenK8sPermissionInvalid", err)
 	}

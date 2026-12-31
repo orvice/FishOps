@@ -1,13 +1,14 @@
 package k8s
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/orvice/FishOps/internal/store"
 )
 
 // Permission is the Kubernetes access level a principal holds. It is an ordered
-// ladder — none < read < write — so a single comparison answers "may this
+// ladder — none < read < write < exec — so a single comparison answers "may this
 // principal do that?" for both the console and MCP.
 //
 // The values are the persisted MCP token values, so a stored token's field needs
@@ -25,32 +26,38 @@ const (
 	PermissionRead Permission = "read"
 	// PermissionWrite allows the temporary mutations layered on top of read.
 	PermissionWrite Permission = "write"
+	// PermissionExec allows running commands inside a container. It is a level of
+	// its own because a command can read the container's environment and mounted
+	// Secrets, which write deliberately cannot.
+	PermissionExec Permission = "exec"
 )
 
-// rank orders the ladder so write implies read.
+// rank orders the ladder so each level implies the ones below it.
 func (p Permission) rank() int {
 	switch p {
 	case PermissionRead:
 		return 1
 	case PermissionWrite:
 		return 2
+	case PermissionExec:
+		return 3
 	default:
 		return 0
 	}
 }
 
-// Valid reports whether p is one of the three known values.
+// Valid reports whether p is one of the known values.
 func (p Permission) Valid() bool {
 	switch p {
-	case PermissionNone, PermissionRead, PermissionWrite:
+	case PermissionNone, PermissionRead, PermissionWrite, PermissionExec:
 		return true
 	default:
 		return false
 	}
 }
 
-// Allows reports whether p satisfies want. none satisfies nothing; write
-// satisfies read and write.
+// Allows reports whether p satisfies want. none satisfies nothing; any other level
+// satisfies itself and the levels below it.
 func (p Permission) Allows(want Permission) bool {
 	if !p.Valid() || !want.Valid() {
 		return false
@@ -87,11 +94,12 @@ func McpTokenPermission(stored string) Permission {
 }
 
 // Console role names introduced for Kubernetes access. admin keeps its existing
-// meaning and implicitly holds write on every cluster.
+// meaning and implicitly holds exec, the highest level, on every cluster.
 const (
 	// RoleK8sViewer may read every enabled cluster.
 	RoleK8sViewer = "k8s_viewer"
-	// RoleK8sOperator may read and temporarily mutate every enabled cluster.
+	// RoleK8sOperator may read and temporarily mutate every enabled cluster. It
+	// may not run commands in containers.
 	RoleK8sOperator = "k8s_operator"
 )
 
@@ -101,7 +109,9 @@ const (
 // roles work.
 func ConsoleRolePermission(role string) Permission {
 	switch role {
-	case store.RoleAdmin, RoleK8sOperator:
+	case store.RoleAdmin:
+		return PermissionExec
+	case RoleK8sOperator:
 		return PermissionWrite
 	case RoleK8sViewer:
 		return PermissionRead
@@ -137,6 +147,10 @@ type Principal struct {
 	// "all enabled clusters" unambiguously, so an empty value can never widen
 	// access by accident.
 	AllowedClusters []string
+	// AllowedJobTemplates lists the Job templates the principal may run. No
+	// permission level implies one, and there is no wildcard. Console sessions have
+	// none: templates are run over MCP.
+	AllowedJobTemplates []string
 }
 
 // EveryCluster is the wildcard an allowlist uses for "all enabled clusters".
@@ -179,8 +193,20 @@ func McpPrincipal(token McpTokenIdentity, permission Permission, clusters []stri
 		TokenName:       token.Name,
 		TokenPrefix:     token.Prefix,
 		Permission:      permission,
-		AllowedClusters: normalizeClusterList(clusters),
+		AllowedClusters: store.NormalizeAllowlist(clusters),
 	}
+}
+
+// WithJobTemplates returns the principal with its Job template allowlist set.
+func (p Principal) WithJobTemplates(templates []string) Principal {
+	p.AllowedJobTemplates = store.NormalizeAllowlist(templates)
+	return p
+}
+
+// AllowsJobTemplate reports whether the principal may run a template. It does not
+// decide which cluster: the caller authorizes that separately.
+func (p Principal) AllowsJobTemplate(id string) bool {
+	return p.Permission.Allows(PermissionRead) && id != "" && slices.Contains(p.AllowedJobTemplates, id)
 }
 
 // McpTokenIdentity is the display identity of an authenticated MCP token. It
@@ -241,7 +267,7 @@ func (p Principal) Authorize(clusterID string, want Permission) error {
 // deleting a cluster is an infrastructure change that decides which clusters exist
 // at all. It is therefore gated on the console admin role, which is a strictly
 // smaller set than k8s_operator, and no MCP token can ever hold it — an MCP caller
-// has Source SourceMCP, and the token's permission ladder tops out at write.
+// has Source SourceMCP, and no level of the token's permission ladder grants it.
 //
 // The check is duplicated here rather than relying only on the Connect
 // interceptor's requiresAdmin arm, because the domain manager is also reachable
@@ -255,26 +281,4 @@ func (p Principal) AuthorizeManagement() error {
 		return ErrPermissionDenied
 	}
 	return nil
-}
-
-// normalizeClusterList trims, de-duplicates and drops empty entries. A list that
-// becomes empty stays empty, which denies every cluster.
-func normalizeClusterList(clusters []string) []string {
-	if len(clusters) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(clusters))
-	seen := make(map[string]struct{}, len(clusters))
-	for _, c := range clusters {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, dup := seen[c]; dup {
-			continue
-		}
-		seen[c] = struct{}{}
-		out = append(out, c)
-	}
-	return out
 }

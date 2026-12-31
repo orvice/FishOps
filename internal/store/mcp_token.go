@@ -28,15 +28,19 @@ type McpToken struct {
 	Prefix     string    `bson:"prefix" json:"prefix"`
 	CreatedAt  time.Time `bson:"created_at" json:"created_at"`
 	LastUsedAt time.Time `bson:"last_used_at,omitempty" json:"last_used_at,omitempty"`
-	// K8sPermission is the token's Kubernetes access level: "none", "read" or
-	// "write". It is empty for every token issued before the field existed, and
-	// an empty value means none — a historical token must never inherit access
-	// it was never granted. Values are validated on write.
+	// K8sPermission is the token's Kubernetes access level: "none", "read",
+	// "write" or "exec". It is empty for every token issued before the field
+	// existed, and an empty value means none — a historical token must never
+	// inherit access it was never granted. Values are validated on write.
 	K8sPermission string `bson:"k8s_permission,omitempty" json:"k8s_permission,omitempty"`
 	// AllowedClusters is the explicit Kubernetes cluster allowlist. An empty or
 	// missing list means no clusters; it is never a wildcard. The wildcard "*"
 	// must be granted deliberately.
 	AllowedClusters []string `bson:"allowed_clusters,omitempty" json:"allowed_clusters,omitempty"`
+	// AllowedJobTemplates lists the Kubernetes Job templates this token may run. It
+	// is separate from K8sPermission because no permission level implies it, and it
+	// has no wildcard: a template added later must be granted by name.
+	AllowedJobTemplates []string `bson:"allowed_job_templates,omitempty" json:"allowed_job_templates,omitempty"`
 }
 
 // EnsureMcpTokenIndexes creates the unique index on token_hash used to look up

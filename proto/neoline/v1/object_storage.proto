@@ -1,0 +1,174 @@
+syntax = "proto3";
+
+package neoline.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/orvice/FishOps/pkg/proto/neoline/v1;neolinev1";
+
+// ObjectStorageBucket is one bucket an admin can browse. The secret access key is
+// never returned on read; use secret_access_key_configured instead.
+message ObjectStorageBucket {
+  string id = 1;
+  string name = 2;
+  // Storage provider. First version only accepts "wasabi".
+  string provider = 3;
+  // Wasabi region of the bucket, for example "ap-northeast-1". The endpoint is
+  // derived from it and cannot be set directly.
+  string region = 4;
+  string bucket = 5;
+  // Optional key prefix the browser is confined to. Stored without a leading
+  // slash and with a trailing one. Objects outside it cannot be read.
+  string root_prefix = 6;
+  // Identifies the key pair in the Wasabi console. It is not a secret.
+  string access_key_id = 7;
+  bool secret_access_key_configured = 8;
+  google.protobuf.Timestamp credentials_verified_at = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}
+
+message ListObjectStorageBucketsRequest {
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListObjectStorageBucketsResponse {
+  repeated ObjectStorageBucket buckets = 1;
+  string next_page_token = 2;
+}
+
+message CreateObjectStorageBucketRequest {
+  // name, region, bucket, root_prefix and access_key_id are read; the rest is
+  // computed by the server.
+  ObjectStorageBucket bucket = 1;
+  // Required. The key pair must be able to list the bucket, or nothing is stored.
+  string secret_access_key = 2;
+}
+
+message CreateObjectStorageBucketResponse {
+  ObjectStorageBucket bucket = 1;
+}
+
+message UpdateObjectStorageBucketRequest {
+  string object_storage_bucket_id = 1;
+  // Replaces name, region, bucket, root_prefix and access_key_id. updated_at must be
+  // the value that was read. When the entry has changed since then, or updated_at is
+  // missing, nothing is stored and the call fails with ABORTED.
+  ObjectStorageBucket bucket = 2;
+  // Empty keeps the stored secret, which is only allowed while access_key_id is
+  // unchanged. Any change besides the name is verified before it is stored.
+  string secret_access_key = 3;
+}
+
+message UpdateObjectStorageBucketResponse {
+  ObjectStorageBucket bucket = 1;
+}
+
+message DeleteObjectStorageBucketRequest {
+  string object_storage_bucket_id = 1;
+}
+
+message DeleteObjectStorageBucketResponse {}
+
+// StorageObject is one object in a listing.
+message StorageObject {
+  // Full object key, including the root prefix.
+  string key = 1;
+  int64 size = 2;
+  google.protobuf.Timestamp last_modified = 3;
+  string etag = 4;
+}
+
+message ListStorageObjectsRequest {
+  string object_storage_bucket_id = 1;
+  // Full key prefix. Empty means the root prefix. It does not have to end with
+  // "/", so "logs/2026" finds every folder and object whose key starts with it.
+  string prefix = 2;
+  // Default 100, maximum 1000.
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListStorageObjectsResponse {
+  // Full prefixes one level below the requested one, each ending in "/".
+  repeated string folders = 1;
+  repeated StorageObject objects = 2;
+  string next_page_token = 3;
+  // The prefix that was listed, after the root prefix was applied.
+  string prefix = 4;
+}
+
+// StorageObjectPreviewKind says how the console should offer a preview.
+enum StorageObjectPreviewKind {
+  STORAGE_OBJECT_PREVIEW_KIND_UNSPECIFIED = 0;
+  // No known preview. PreviewStorageObject may still find readable text.
+  STORAGE_OBJECT_PREVIEW_KIND_NONE = 1;
+  STORAGE_OBJECT_PREVIEW_KIND_TEXT = 2;
+  // A raster image that PresignStorageObject can serve inline.
+  STORAGE_OBJECT_PREVIEW_KIND_IMAGE = 3;
+}
+
+message GetStorageObjectRequest {
+  string object_storage_bucket_id = 1;
+  string key = 2;
+}
+
+message GetStorageObjectResponse {
+  StorageObject object = 1;
+  string content_type = 2;
+  string content_encoding = 3;
+  string cache_control = 4;
+  // User metadata (x-amz-meta-*) without the header prefix.
+  map<string, string> metadata = 5;
+  StorageObjectPreviewKind preview_kind = 6;
+}
+
+message PreviewStorageObjectRequest {
+  string object_storage_bucket_id = 1;
+  string key = 2;
+}
+
+message PreviewStorageObjectResponse {
+  // The first 256 KiB as UTF-8 text. Empty when binary is true.
+  string text = 1;
+  // The object is longer than text.
+  bool truncated = 2;
+  // The content is not UTF-8 text, so none of it is returned.
+  bool binary = 3;
+}
+
+enum StorageObjectDisposition {
+  STORAGE_OBJECT_DISPOSITION_UNSPECIFIED = 0;
+  // Always saved as a file.
+  STORAGE_OBJECT_DISPOSITION_ATTACHMENT = 1;
+  // Displayed by the browser. Only allowed for raster images up to 20 MiB.
+  STORAGE_OBJECT_DISPOSITION_INLINE = 2;
+}
+
+message PresignStorageObjectRequest {
+  string object_storage_bucket_id = 1;
+  string key = 2;
+  StorageObjectDisposition disposition = 3;
+}
+
+message PresignStorageObjectResponse {
+  // A Wasabi URL that grants read access to this one object until expires_at.
+  // Anyone holding it can use it, so it must not be logged or stored.
+  string url = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// ObjectStorageService browses Wasabi buckets. It is read-only towards the
+// storage provider: no method uploads, changes or deletes an object. All methods
+// require the admin role.
+service ObjectStorageService {
+  rpc ListObjectStorageBuckets(ListObjectStorageBucketsRequest) returns (ListObjectStorageBucketsResponse) {}
+  rpc CreateObjectStorageBucket(CreateObjectStorageBucketRequest) returns (CreateObjectStorageBucketResponse) {}
+  rpc UpdateObjectStorageBucket(UpdateObjectStorageBucketRequest) returns (UpdateObjectStorageBucketResponse) {}
+  rpc DeleteObjectStorageBucket(DeleteObjectStorageBucketRequest) returns (DeleteObjectStorageBucketResponse) {}
+  rpc ListStorageObjects(ListStorageObjectsRequest) returns (ListStorageObjectsResponse) {}
+  rpc GetStorageObject(GetStorageObjectRequest) returns (GetStorageObjectResponse) {}
+  rpc PreviewStorageObject(PreviewStorageObjectRequest) returns (PreviewStorageObjectResponse) {}
+  rpc PresignStorageObject(PresignStorageObjectRequest) returns (PresignStorageObjectResponse) {}
+}

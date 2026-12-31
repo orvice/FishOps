@@ -11,12 +11,14 @@ import { ApiError } from "@/lib/api"
 import {
   KubernetesService,
   type KubernetesCluster as PbKubernetesCluster,
+  type KubernetesCondition as PbKubernetesCondition,
   type KubernetesContainer as PbKubernetesContainer,
   type KubernetesEvent as PbKubernetesEvent,
   type KubernetesFieldChange as PbKubernetesFieldChange,
   type KubernetesResource as PbKubernetesResource,
   type KubernetesResourceSummary as PbKubernetesResourceSummary,
   type KubernetesRolloutStatus as PbKubernetesRolloutStatus,
+  type KubernetesVolumeClaim as PbKubernetesVolumeClaim,
   type KubernetesWriteOutcome as PbKubernetesWriteOutcome,
 } from "@/gen/neoline/v1/kubernetes_pb"
 import {
@@ -29,16 +31,19 @@ import type {
   KubernetesClusterConfig,
   KubernetesClusterInput,
   KubernetesClusterTestResult,
+  KubernetesCondition,
   KubernetesContainer,
   KubernetesEvent,
   KubernetesFieldChange,
   KubernetesIngressDetail,
   KubernetesIngressRoute,
   KubernetesKind,
+  KubernetesPodExecResult,
   KubernetesPodLogs,
   KubernetesResource,
   KubernetesResourceSummary,
   KubernetesRolloutStatus,
+  KubernetesVolumeClaim,
   KubernetesWriteResult,
   KubernetesWriteTarget,
   KubeconfigContexts,
@@ -133,6 +138,7 @@ function summaryFromProto(row: PbKubernetesResourceSummary): KubernetesResourceS
     status: row.status,
     images: row.images,
     node_name: row.nodeName || undefined,
+    reason: row.reason || undefined,
   }
 }
 
@@ -144,6 +150,30 @@ function containerFromProto(container: PbKubernetesContainer): KubernetesContain
     restart_count: container.restartCount,
     state: container.state,
     reason: container.reason,
+  }
+}
+
+function conditionFromProto(condition: PbKubernetesCondition): KubernetesCondition {
+  return {
+    type: condition.type,
+    status: condition.status,
+    reason: condition.reason,
+    message: condition.message,
+  }
+}
+
+function volumeClaimFromProto(claim: PbKubernetesVolumeClaim): KubernetesVolumeClaim {
+  return {
+    volume_name: claim.volumeName,
+    claim_name: claim.claimName,
+    generated: claim.generated,
+    mounts: claim.mounts.map((mount) => ({
+      container: mount.container,
+      mount_path: mount.mountPath,
+      sub_path: mount.subPath,
+      read_only: mount.readOnly,
+      device: mount.device,
+    })),
   }
 }
 
@@ -171,6 +201,9 @@ function resourceFromProto(resource: PbKubernetesResource): KubernetesResource {
       // Without this copy the browser never sees it, and the restart confirmation's
       // "before" value renders as "—" even for a workload that was restarted.
       restarted_at: resource.workload.restartedAt || undefined,
+      observed_generation: Number(resource.workload.observedGeneration),
+      conditions: resource.workload.conditions.map(conditionFromProto),
+      volume_claims: resource.workload.volumeClaims.map(volumeClaimFromProto),
     }
   }
   if (resource.pod) {
@@ -191,6 +224,7 @@ function resourceFromProto(resource: PbKubernetesResource): KubernetesResource {
       restart_count: resource.pod.restartCount,
       owner_kind: resource.pod.ownerKind,
       owner_name: resource.pod.ownerName,
+      volume_claims: resource.pod.volumeClaims.map(volumeClaimFromProto),
     }
   }
   if (resource.service) {
@@ -280,6 +314,19 @@ function resourceFromProto(resource: PbKubernetesResource): KubernetesResource {
       concurrency_policy: resource.cronJob.concurrencyPolicy,
       last_schedule_time: iso(resource.cronJob.lastScheduleTime),
       active: resource.cronJob.active,
+    }
+  }
+  if (resource.persistentVolumeClaim) {
+    const claim = resource.persistentVolumeClaim
+    out.persistent_volume_claim = {
+      phase: claim.phase,
+      storage_class: claim.storageClass,
+      volume_name: claim.volumeName,
+      volume_mode: claim.volumeMode,
+      access_modes: claim.accessModes,
+      requested_storage: claim.requestedStorage,
+      capacity_storage: claim.capacityStorage,
+      conditions: claim.conditions.map(conditionFromProto),
     }
   }
   return out
@@ -400,6 +447,30 @@ export async function getPodLogs(input: {
       truncated: res.truncated,
       byte_size: Number(res.byteSize),
       line_count: res.lineCount,
+    }
+  })
+}
+
+// execPod runs one command in a container. command is an argument vector: the server
+// does not pass it through a shell.
+export async function execPod(input: {
+  clusterId: string
+  namespace: string
+  podName: string
+  container: string
+  command: string[]
+  timeoutSeconds: number
+}): Promise<KubernetesPodExecResult> {
+  return call(async () => {
+    const res = await kubernetesClient.execPod(input)
+    return {
+      container: res.container,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      stdout_truncated: res.stdoutTruncated,
+      stderr_truncated: res.stderrTruncated,
+      exit_code: res.exitCode,
+      duration_ms: Number(res.durationMs),
     }
   })
 }

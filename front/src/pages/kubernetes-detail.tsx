@@ -20,17 +20,20 @@ import {
   kubernetesQueryKeys,
   listClusters,
 } from "@/lib/kubernetes-api"
-import { canWriteKubernetes } from "@/lib/kubernetes-write"
+import { canExecKubernetes, canWriteKubernetes } from "@/lib/kubernetes-write"
 import { formatTime } from "@/lib/format"
 import type {
+  KubernetesCondition,
   KubernetesContainer,
   KubernetesKind,
   KubernetesResource,
   KubernetesResourceSummary,
+  KubernetesVolumeClaim,
 } from "@/lib/types"
 import { KubernetesClusterBar } from "@/components/kubernetes-cluster-bar"
 import { KubernetesEvents } from "@/components/kubernetes-events"
 import { KubernetesIngressMutations } from "@/components/kubernetes-ingress-mutations"
+import { KubernetesPodExec } from "@/components/kubernetes-pod-exec"
 import { KubernetesPodLogViewer } from "@/components/kubernetes-pod-logs"
 import { KubernetesStatusBadge } from "@/components/kubernetes-status-badge"
 import { KubernetesWorkloadMutations } from "@/components/kubernetes-workload-mutations"
@@ -47,7 +50,7 @@ import {
 } from "@/components/ui/table"
 
 // Field is the label/value pair every detail block is built from. A shared row
-// primitive keeps ten kind-specific panels visually identical, so an operator
+// primitive keeps the kind-specific panels visually identical, so an operator
 // reads the same layout whichever resource they land on.
 function Field({
   label,
@@ -132,17 +135,17 @@ function ContainersTable({
 function RelatedPods({
   clusterId,
   pods,
+  emptyText = "未解析到关联 Pod。可能尚未创建副本，或该工作负载的 selector 不匹配任何 Pod。",
 }: {
   clusterId: string
   pods: KubernetesResourceSummary[]
+  emptyText?: string
 }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">关联 Pod（{pods.length}）</h3>
       {pods.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          未解析到关联 Pod。可能尚未创建副本，或该工作负载的 selector 不匹配任何 Pod。
-        </p>
+        <p className="text-muted-foreground text-sm">{emptyText}</p>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -171,7 +174,12 @@ function RelatedPods({
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <KubernetesStatusBadge status={pod.status} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <KubernetesStatusBadge status={pod.status} />
+                      {pod.reason ? (
+                        <span className="text-destructive text-xs">{pod.reason}</span>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
                     {pod.node_name || "—"}
@@ -222,20 +230,184 @@ function WorkloadPanel({
         <Field label="Selector" mono>
           {workload.selector || "—"}
         </Field>
-        <Field label="Generation">{resource.summary.generation}</Field>
+        <Field label="Generation（控制器已处理）">
+          {resource.summary.generation}（{workload.observed_generation}）
+        </Field>
       </FieldGrid>
       <ContainersTable containers={workload.containers} title="容器" />
+      <VolumeClaimsTable
+        clusterId={clusterId}
+        namespace={resource.summary.namespace}
+        claims={workload.volume_claims}
+      />
+      <ConditionsTable conditions={workload.conditions} />
       <RelatedPods clusterId={clusterId} pods={resource.related_pods} />
+    </div>
+  )
+}
+
+function ConditionsTable({ conditions }: { conditions: KubernetesCondition[] }) {
+  if (conditions.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Conditions</h3>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="min-w-[140px]">类型</TableHead>
+              <TableHead className="w-[80px]">状态</TableHead>
+              <TableHead className="min-w-[140px]">原因</TableHead>
+              <TableHead className="min-w-[220px]">消息</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {conditions.map((condition) => (
+              <TableRow key={condition.type}>
+                <TableCell className="font-mono text-sm">
+                  {condition.type}
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      condition.status === "True" ? "default" : "outline"
+                    }
+                  >
+                    {condition.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-sm">
+                  {condition.reason || "—"}
+                </TableCell>
+                <TableCell className="max-w-[420px] text-sm whitespace-normal">
+                  {condition.message || "—"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  )
+}
+
+function VolumeClaimsTable({
+  clusterId,
+  namespace,
+  claims,
+}: {
+  clusterId: string
+  namespace?: string
+  claims: KubernetesVolumeClaim[]
+}) {
+  if (claims.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">存储卷声明（PVC）</h3>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="min-w-[180px]">PVC</TableHead>
+              <TableHead className="min-w-[280px]">挂载</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {claims.map((claim) => (
+              <TableRow key={claim.volume_name}>
+                <TableCell className="align-top font-mono text-sm">
+                  {claim.generated ? (
+                    // Each pod has its own claim, so there is no single one to open.
+                    claim.claim_name
+                  ) : (
+                    <Link
+                      to={kubernetesPaths.detail(
+                        clusterId,
+                        "PersistentVolumeClaim",
+                        claim.claim_name,
+                        namespace
+                      )}
+                      className="hover:text-primary"
+                    >
+                      {claim.claim_name}
+                    </Link>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {claim.mounts.length === 0 ? (
+                    <span className="text-muted-foreground text-sm">未挂载</span>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {claim.mounts.map((mount) => (
+                        <li
+                          key={`${mount.container}:${mount.mount_path}`}
+                          className="flex flex-wrap items-center gap-1.5 text-sm"
+                        >
+                          <span className="font-mono text-xs break-all">
+                            {mount.container}:{mount.mount_path}
+                            {mount.sub_path ? `（${mount.sub_path}）` : ""}
+                          </span>
+                          <Badge variant={mount.read_only ? "secondary" : "outline"}>
+                            {mount.read_only ? "只读" : "读写"}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  )
+}
+
+function VolumeClaimPanel({
+  clusterId,
+  resource,
+}: {
+  clusterId: string
+  resource: KubernetesResource
+}) {
+  const claim = resource.persistent_volume_claim
+  if (!claim) return null
+  return (
+    <div className="flex flex-col gap-5">
+      <FieldGrid>
+        <Field label="Phase">{claim.phase}</Field>
+        <Field label="StorageClass" mono>
+          {claim.storage_class}
+        </Field>
+        <Field label="申请容量">{claim.requested_storage}</Field>
+        <Field label="实际容量">{claim.capacity_storage}</Field>
+        <Field label="访问模式">{claim.access_modes.join(", ")}</Field>
+        <Field label="卷模式">{claim.volume_mode}</Field>
+        <Field label="PersistentVolume" mono>
+          {claim.volume_name}
+        </Field>
+      </FieldGrid>
+      <ConditionsTable conditions={claim.conditions} />
+      <RelatedPods
+        clusterId={clusterId}
+        pods={resource.related_pods}
+        emptyText="没有 Pod 使用这个 PVC。"
+      />
     </div>
   )
 }
 
 function PodPanel({
   clusterId,
+  clusterName,
   resource,
+  canExec,
 }: {
   clusterId: string
+  clusterName: string
   resource: KubernetesResource
+  canExec: boolean
 }) {
   const pod = resource.pod
   if (!pod) return null
@@ -265,47 +437,12 @@ function PodPanel({
       <ContainersTable containers={pod.containers} title="容器" />
       <ContainersTable containers={pod.init_containers} title="Init 容器" />
 
-      {pod.conditions.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Conditions</h3>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-[140px]">类型</TableHead>
-                  <TableHead className="w-[80px]">状态</TableHead>
-                  <TableHead className="min-w-[140px]">原因</TableHead>
-                  <TableHead className="min-w-[220px]">消息</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pod.conditions.map((condition) => (
-                  <TableRow key={condition.type}>
-                    <TableCell className="font-mono text-sm">
-                      {condition.type}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          condition.status === "True" ? "default" : "outline"
-                        }
-                      >
-                        {condition.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {condition.reason || "—"}
-                    </TableCell>
-                    <TableCell className="max-w-[420px] text-sm whitespace-normal">
-                      {condition.message || "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
-      ) : null}
+      <VolumeClaimsTable
+        clusterId={clusterId}
+        namespace={resource.summary.namespace}
+        claims={pod.volume_claims}
+      />
+      <ConditionsTable conditions={pod.conditions} />
 
       {resource.summary.namespace ? (
         // Keyed on the pod so drilling from one pod to another starts the viewer
@@ -319,6 +456,19 @@ function PodPanel({
           podName={resource.summary.name}
           containers={pod.containers}
           initContainers={pod.init_containers}
+        />
+      ) : null}
+
+      {canExec && resource.summary.namespace ? (
+        // Keyed like the log viewer, so one pod's output is never shown under
+        // another pod's name.
+        <KubernetesPodExec
+          key={`exec/${clusterId}/${resource.summary.namespace}/${resource.summary.name}`}
+          clusterId={clusterId}
+          clusterName={clusterName}
+          namespace={resource.summary.namespace}
+          podName={resource.summary.name}
+          containers={[...pod.containers, ...pod.init_containers]}
         />
       ) : null}
     </div>
@@ -831,10 +981,18 @@ export function KubernetesDetailPage() {
                 </>
               ) : null}
               {kind === "Pod" ? (
-                <PodPanel clusterId={clusterId} resource={resource} />
+                <PodPanel
+                  clusterId={clusterId}
+                  clusterName={clusterName}
+                  resource={resource}
+                  canExec={canExecKubernetes(user?.role)}
+                />
               ) : null}
               {kind === "Service" ? <ServicePanel resource={resource} /> : null}
               {kind === "Ingress" ? <IngressPanel resource={resource} /> : null}
+              {kind === "PersistentVolumeClaim" ? (
+                <VolumeClaimPanel clusterId={clusterId} resource={resource} />
+              ) : null}
               {kind === "Node" ? <NodePanel resource={resource} /> : null}
               {kind === "Namespace" ? (
                 <FieldGrid>

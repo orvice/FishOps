@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/store"
 	pb "github.com/orvice/FishOps/pkg/proto/neoline/v1"
 )
 
@@ -75,14 +76,23 @@ func toK8sConnectError(err error) error {
 		errors.Is(err, k8s.ErrPermissionInvalid),
 		errors.Is(err, k8s.ErrKindUnsupported),
 		errors.Is(err, k8s.ErrContainerNotFound),
+		errors.Is(err, k8s.ErrPodExecCommandRequired),
+		errors.Is(err, k8s.ErrPodExecTimeoutInvalid),
 		errors.Is(err, k8s.ErrWriteKindUnsupported),
 		errors.Is(err, k8s.ErrResourceVersionRequired),
 		errors.Is(err, k8s.ErrContainerNotInWorkload),
 		errors.Is(err, k8s.ErrReplicasInvalid),
 		errors.Is(err, k8s.ErrScaleDaemonSet),
 		errors.Is(err, k8s.ErrIngressRouteInvalid),
-		errors.Is(err, k8s.ErrWriteFieldUnchanged):
+		errors.Is(err, k8s.ErrWriteFieldUnchanged),
+		errors.Is(err, k8s.ErrJobTemplateInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, k8s.ErrJobTemplateNotFound):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, store.ErrKubernetesJobTemplateNameTaken):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, k8s.ErrJobsNotConfigured):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, k8s.ErrResourceVersionConflict):
 		// Aborted is the canonical code for "a concurrency precondition failed".
 		// The message names the object's current version so a caller can re-read
@@ -95,6 +105,13 @@ func toK8sConnectError(err error) error {
 		// container is waiting) and carries no credential, so it is more useful
 		// than a generic failure.
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, k8s.ErrPodExecContainerNotRunning),
+		errors.Is(err, k8s.ErrPodExecFailed):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, k8s.ErrPodExecTimeout):
+		return connect.NewError(connect.CodeDeadlineExceeded, err)
+	case errors.Is(err, k8s.ErrPodExecInterrupted):
+		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, k8s.ErrPermissionDenied),
 		errors.Is(err, k8s.ErrClusterUnknown),
 		errors.Is(err, k8s.ErrClusterDisabled):

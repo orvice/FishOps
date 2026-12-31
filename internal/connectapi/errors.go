@@ -9,6 +9,7 @@ import (
 	"github.com/orvice/FishOps/internal/certmanager"
 	"github.com/orvice/FishOps/internal/iphistory"
 	"github.com/orvice/FishOps/internal/k8s"
+	"github.com/orvice/FishOps/internal/objectstore"
 	"github.com/orvice/FishOps/internal/registrar"
 	"github.com/orvice/FishOps/internal/store"
 )
@@ -18,6 +19,9 @@ import (
 func toConnectError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if remote, ok := objectstore.AsRemote(err); ok {
+		return connect.NewError(objectStorageRemoteCode(remote.Kind), errors.New(remote.Message()))
 	}
 	switch {
 	case store.IsNotFound(err):
@@ -63,6 +67,12 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case isRegistrarRemote(err):
 		return connect.NewError(registrarRemoteCode(err), registrarRemoteMessage(err))
+	case errors.Is(err, store.ErrObjectStorageBucketNameTaken):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, store.ErrObjectStorageBucketChanged):
+		return connect.NewError(connect.CodeAborted, err)
+	case errors.Is(err, objectstore.ErrInvalidInput), errors.Is(err, objectstore.ErrOutsideRootPrefix):
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, iphistory.ErrTrackerNotFound), errors.Is(err, iphistory.ErrTrackerNotConfigured):
 		return connect.NewError(connect.CodeNotFound, errors.New("server ip tracker not found"))
 	case errors.Is(err, iphistory.ErrRefreshInProgress):

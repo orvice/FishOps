@@ -378,11 +378,22 @@ export interface McpToken {
   // allowed_clusters is the explicit cluster allowlist. Empty means no clusters;
   // "*" means every enabled cluster and must be granted deliberately.
   allowed_clusters: string[]
+  // allowed_job_templates holds the ids of the Job templates the token may run. No
+  // permission level includes any.
+  allowed_job_templates: string[]
+}
+
+// KubernetesTokenAccess is a token's whole Kubernetes grant. The server replaces it
+// as one value, so the console edits it as one.
+export interface KubernetesTokenAccess {
+  permission: KubernetesPermissionValue
+  clusters: string[]
+  jobTemplates: string[]
 }
 
 // The MCP token permission vocabulary, matching the persisted values so no
 // translation table is needed.
-export type KubernetesPermissionValue = "none" | "read" | "write"
+export type KubernetesPermissionValue = "none" | "read" | "write" | "exec"
 
 export interface CreateMcpTokenResponse {
   token: McpToken
@@ -625,7 +636,7 @@ export interface IPRotationPreflight {
 
 // ---- Kubernetes ----
 
-// The Kubernetes browser reads a closed set of ten kinds. The values are the
+// The Kubernetes browser reads a closed set of eleven kinds. The values are the
 // exact strings the API accepts, so a kind can travel from a URL segment into a
 // request field without a translation table that could drift.
 export type KubernetesKind =
@@ -639,6 +650,7 @@ export type KubernetesKind =
   | "Pod"
   | "Service"
   | "Ingress"
+  | "PersistentVolumeClaim"
 
 // KubernetesCluster is the redacted cluster summary. It carries no kubeconfig
 // path, context or credential, because those never leave the deployment.
@@ -735,6 +747,8 @@ export interface KubernetesResourceSummary {
   status: string
   images: string[]
   node_name?: string
+  // reason is why a pod is not healthy, such as "CrashLoopBackOff".
+  reason?: string
 }
 
 export interface KubernetesContainer {
@@ -747,11 +761,40 @@ export interface KubernetesContainer {
   reason: string
 }
 
-export interface KubernetesPodCondition {
+export interface KubernetesCondition {
   type: string
   status: string
   reason: string
   message: string
+}
+
+export interface KubernetesVolumeMount {
+  container: string
+  // mount_path is a device path when device is true.
+  mount_path: string
+  sub_path: string
+  // read_only is the effective setting: the mount or the whole volume.
+  read_only: boolean
+  device: boolean
+}
+
+export interface KubernetesVolumeClaim {
+  volume_name: string
+  claim_name: string
+  // generated means each pod has its own claim and claim_name is a pattern.
+  generated: boolean
+  mounts: KubernetesVolumeMount[]
+}
+
+export interface KubernetesVolumeClaimDetail {
+  phase: string
+  storage_class: string
+  volume_name: string
+  volume_mode: string
+  access_modes: string[]
+  requested_storage: string
+  capacity_storage: string
+  conditions: KubernetesCondition[]
 }
 
 export interface KubernetesWorkloadDetail {
@@ -767,6 +810,11 @@ export interface KubernetesWorkloadDetail {
   // The server reports it here because it lives on the pod template, not on the
   // object's own annotations.
   restarted_at?: string
+  // While observed_generation trails the object's generation, the replica counts
+  // still describe the previous spec.
+  observed_generation: number
+  conditions: KubernetesCondition[]
+  volume_claims: KubernetesVolumeClaim[]
 }
 
 export interface KubernetesPodDetail {
@@ -776,7 +824,8 @@ export interface KubernetesPodDetail {
   host_ip: string
   containers: KubernetesContainer[]
   init_containers: KubernetesContainer[]
-  conditions: KubernetesPodCondition[]
+  conditions: KubernetesCondition[]
+  volume_claims: KubernetesVolumeClaim[]
   qos_class: string
   restart_count: number
   owner_kind: string
@@ -894,6 +943,7 @@ export interface KubernetesResource {
   namespace_info?: KubernetesNamespaceDetail
   job?: KubernetesJobDetail
   cron_job?: KubernetesCronJobDetail
+  persistent_volume_claim?: KubernetesVolumeClaimDetail
   related_pods: KubernetesResourceSummary[]
 }
 
@@ -922,6 +972,18 @@ export interface KubernetesPodLogs {
   truncated: boolean
   byte_size: number
   line_count: number
+}
+
+// KubernetesPodExecResult is a command that ran to completion. A non-zero exit_code
+// is a result, not a request failure.
+export interface KubernetesPodExecResult {
+  container: string
+  stdout: string
+  stderr: string
+  stdout_truncated: boolean
+  stderr_truncated: boolean
+  exit_code: number
+  duration_ms: number
 }
 
 // KubernetesFieldChange is one field's before and after value. Both are rendered

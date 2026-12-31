@@ -4,7 +4,7 @@
 // pasted URL reopen the same view.
 import type { KubernetesAuthType, KubernetesKind } from "./types"
 
-// The ten kinds the API reads, as a closed set in the order an operator browses
+// The kinds the API reads, as a closed set in the order an operator browses
 // them. The strings are exactly what the API accepts, so a kind can travel from a
 // URL segment into a request field without a translation table that could drift.
 export interface KubernetesKindMeta {
@@ -74,7 +74,7 @@ export const kubernetesKinds: KubernetesKindMeta[] = [
     label: "Pod",
     namespaced: true,
     workload: false,
-    description: "最小调度单元；可查看容器日志",
+    description: "最小调度单元；可查看容器日志、执行命令",
   },
   {
     kind: "Service",
@@ -89,6 +89,13 @@ export const kubernetesKinds: KubernetesKindMeta[] = [
     namespaced: true,
     workload: false,
     description: "七层路由与 TLS 引用（不读取 Secret 内容）",
+  },
+  {
+    kind: "PersistentVolumeClaim",
+    label: "PVC",
+    namespaced: true,
+    workload: false,
+    description: "存储卷声明的绑定状态、容量与使用它的 Pod（不读取卷内文件）",
   },
 ]
 
@@ -109,6 +116,9 @@ export const kubernetesPaths = {
   // would read "clusters" as a cluster id and send the operator to a dead browser
   // view. The server refuses "clusters" as a cluster id for the same reason.
   clusters: "/kubernetes/clusters",
+  // jobTemplates sits under the reserved segment, so it needs no reserved id of its
+  // own.
+  jobTemplates: "/kubernetes/clusters/job-templates",
   cluster: (clusterId: string) => `/kubernetes/${encodeURIComponent(clusterId)}`,
   list: (clusterId: string, kind: string, namespace?: string) =>
     `/kubernetes/${encodeURIComponent(clusterId)}/${kind}${namespaceQuery(namespace)}`,
@@ -139,6 +149,7 @@ const badMarkers = [
   "crashloop",
   "notready",
   "evicted",
+  "lost",
   "oomkilled",
   "imagepull",
   "errimagepull",
@@ -214,13 +225,6 @@ export function containerStateLabel(state: string, reason: string): string {
 
 export function eventTypeTone(type: string): KubernetesTone {
   return type.toLowerCase() === "warning" ? "warn" : "muted"
-}
-
-// formatBytes renders a byte count for the log header.
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
 }
 
 // ---- cluster connection presentation ----

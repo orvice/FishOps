@@ -103,6 +103,7 @@ import type {
   LoginResponse,
   McpToken,
   KubernetesPermissionValue,
+  KubernetesTokenAccess,
   Monitor,
   MonitorGroup,
   MonitorUptime,
@@ -170,6 +171,11 @@ export class ApiError extends Error {
     this.status = status
     this.name = "ApiError"
   }
+}
+
+/** The server's message for a failed call, or fallback for any other error. */
+export function errorMessage(err: unknown, fallback = "加载失败"): string {
+  return err instanceof ApiError ? err.message : fallback
 }
 
 // Connect transport. gRPC-Web is mounted under /api/grpc on the Go server; the dev
@@ -795,7 +801,18 @@ function settingsFromProto(s?: PbSettings): Settings {
 // empty or unrecognised value is "none": a token written before the field existed
 // must never be treated as authorized.
 function permissionFromProto(raw: string): KubernetesPermissionValue {
-  return raw === "read" || raw === "write" ? raw : "none"
+  return raw === "read" || raw === "write" || raw === "exec" ? raw : "none"
+}
+
+// tokenAccessToProto drops both allowlists when there is no permission: they grant
+// nothing without one, and the server refuses templates in that case.
+function tokenAccessToProto(access: KubernetesTokenAccess) {
+  const granted = access.permission !== "none"
+  return {
+    k8sPermission: access.permission,
+    allowedClusters: granted ? access.clusters : [],
+    allowedJobTemplates: granted ? access.jobTemplates : [],
+  }
 }
 
 function mcpTokenFromProto(t: McpTokenPb): McpToken {
@@ -807,6 +824,7 @@ function mcpTokenFromProto(t: McpTokenPb): McpToken {
     last_used_at: iso(t.lastUsedAt),
     k8s_permission: permissionFromProto(t.k8sPermission),
     allowed_clusters: [...t.allowedClusters],
+    allowed_job_templates: [...t.allowedJobTemplates],
   }
 }
 
@@ -1720,28 +1738,22 @@ export const api = {
       const res = await mcpClient.listMcpTokens({})
       return { tokens: res.tokens.map(mcpTokenFromProto) }
     }),
-  createMcpToken: (name: string, k8s?: { permission: KubernetesPermissionValue; clusters: string[] }) =>
+  createMcpToken: (name: string, access: KubernetesTokenAccess) =>
     call<CreateMcpTokenResponse>(async () => {
       const res = await mcpClient.createMcpToken({
         name,
-        // A "none" grant sends no clusters: the server ignores the list anyway, and
-        // sending one would imply an authorization that does not exist.
-        k8sPermission: k8s && k8s.permission !== "none" ? k8s.permission : "",
-        allowedClusters:
-          k8s && k8s.permission !== "none" ? k8s.clusters : [],
+        ...tokenAccessToProto(access),
       })
       return { token: mcpTokenFromProto(res.token!), secret: res.secret }
     }),
   updateMcpTokenK8sAccess: (
     tokenId: string,
-    k8s: { permission: KubernetesPermissionValue; clusters: string[] }
+    access: KubernetesTokenAccess
   ) =>
     call<{ token: McpToken }>(async () => {
       const res = await mcpClient.updateMcpTokenK8sAccess({
         tokenId,
-        k8sPermission: k8s.permission,
-        // An empty list clears the allowlist; it is never a wildcard.
-        allowedClusters: k8s.permission === "none" ? [] : k8s.clusters,
+        ...tokenAccessToProto(access),
       })
       return { token: mcpTokenFromProto(res.token!) }
     }),

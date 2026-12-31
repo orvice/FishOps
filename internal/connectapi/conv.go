@@ -681,6 +681,8 @@ func mcpTokenToProto(t store.McpToken) *pb.McpToken {
 		// default fail closed and visible in the token list.
 		K8SPermission:   string(k8s.McpTokenPermission(t.K8sPermission)),
 		AllowedClusters: t.AllowedClusters,
+
+		AllowedJobTemplates: t.AllowedJobTemplates,
 	}
 }
 
