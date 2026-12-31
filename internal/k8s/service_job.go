@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -43,12 +44,23 @@ var (
 	// its template has changed since, or it is old enough that the cluster may have
 	// run the Job and already cleaned it up.
 	ErrJobRunExpired = errors.New("this run was never confirmed and can no longer be retried; check whether it took effect, then use a new idempotency_key")
-	// ErrJobRunOutcomeUnknown reports that the cluster did not answer the create.
+	// ErrJobRunOutcomeUnknown reports that the cluster did not say whether the Job
+	// was created. It is returned as a JobOutcomeUnknownError.
 	ErrJobRunOutcomeUnknown = errors.New("the kubernetes cluster did not confirm the job, which may or may not exist; retry with the same idempotency_key")
 	// ErrJobNameConflict reports a Job with the run's name that FishOps did not
 	// create for it.
 	ErrJobNameConflict = errors.New("a different kubernetes job already has this run's name")
 )
+
+// JobOutcomeUnknownError is ErrJobRunOutcomeUnknown with the run it concerns, so the
+// caller can look the run up even when it can no longer retry.
+type JobOutcomeUnknownError struct{ RunID string }
+
+func (e *JobOutcomeUnknownError) Error() string {
+	return fmt.Sprintf("%s, or check run_id %s", ErrJobRunOutcomeUnknown.Error(), e.RunID)
+}
+
+func (e *JobOutcomeUnknownError) Unwrap() error { return ErrJobRunOutcomeUnknown }
 
 // Run states.
 const (
@@ -92,7 +104,7 @@ type JobRun struct {
 	// Run is empty for a dry run, except for its template.
 	Run    store.KubernetesJobRun
 	DryRun bool
-	// Replayed reports that the key had already been used, so nothing was created.
+	// Replayed reports that this call created nothing: the key's Job already existed.
 	Replayed bool
 	State    string
 	// Reason and Message explain a failed Job.
@@ -198,40 +210,50 @@ func (s *Service) doRunJob(ctx context.Context, p Principal, in RunJobInput) (Jo
 	}
 	client := cluster.Clientset()
 
-	var runID string
+	var prior *store.KubernetesJobRun
+	runID := ""
 	if !in.DryRun {
 		if !validIdempotencyKey(in.IdempotencyKey) {
 			return JobRun{}, ErrJobIdempotencyKeyInvalid
 		}
 		runID = jobRunID(in.ClusterID, in.Namespace, in.IdempotencyKey)
-		existing, err := s.jobs.GetKubernetesJobRun(ctx, runID)
+		found, err := s.jobs.GetKubernetesJobRun(ctx, runID)
 		if err != nil && !store.IsNotFound(err) {
 			return JobRun{}, s.jobStoreError(err)
 		}
 		if err == nil {
-			if existing.Template.ID != in.TemplateID {
+			if found.Template.ID != in.TemplateID {
 				return JobRun{}, ErrJobIdempotencyKeyReused
 			}
-			// A confirmed run is reported even if its template has since been disabled.
-			if existing.SubmittedAt != nil {
-				return s.replayedJobRun(ctx, client, existing), nil
+			if found.SubmittedAt != nil {
+				return s.settledJobRun(ctx, client, found, true), nil
 			}
+			prior = &found
 		}
 	}
 
 	template, err := s.jobs.GetKubernetesJobTemplate(ctx, in.TemplateID)
-	if store.IsNotFound(err) {
-		return JobRun{}, ErrJobTemplateNotFound
-	}
-	if err != nil {
+	if err != nil && !store.IsNotFound(err) {
 		return JobRun{}, s.jobStoreError(err)
 	}
+	refusal := templateRefusal(template, err == nil, in)
 	known := JobRun{Run: store.KubernetesJobRun{Template: template}, DryRun: in.DryRun}
-	if template.ClusterID != in.ClusterID || template.Namespace != in.Namespace {
-		return known, ErrJobTemplateTargetMismatch
+	if prior != nil {
+		known.Run = *prior
 	}
-	if !template.Enabled {
-		return known, ErrJobTemplateDisabled
+	if refusal != nil {
+		if prior == nil {
+			return known, refusal
+		}
+		// No Job may be created any more, but an earlier attempt may have created this
+		// one, and the caller needs to find out.
+		if err := confirmJob(ctx, client, *prior); err != nil {
+			if errors.Is(err, ErrJobRunExpired) {
+				err = refusal
+			}
+			return known, err
+		}
+		return s.settledJobRun(ctx, client, *prior, true), nil
 	}
 
 	if in.DryRun {
@@ -242,7 +264,7 @@ func (s *Service) doRunJob(ctx context.Context, p Principal, in RunJobInput) (Jo
 		return known, translateClientError(err)
 	}
 
-	run, created, err := s.jobs.ClaimKubernetesJobRun(ctx, store.KubernetesJobRun{
+	run, claimed, err := s.jobs.ClaimKubernetesJobRun(ctx, store.KubernetesJobRun{
 		ID:          runID,
 		Template:    template,
 		JobName:     "fishops-job-" + strings.TrimPrefix(runID, jobRunIDPrefix)[:20],
@@ -256,37 +278,73 @@ func (s *Service) doRunJob(ctx context.Context, p Principal, in RunJobInput) (Jo
 		return JobRun{}, ErrJobIdempotencyKeyReused
 	}
 	if run.SubmittedAt != nil {
-		return s.replayedJobRun(ctx, client, run), nil
+		return s.settledJobRun(ctx, client, run, true), nil
 	}
 	known.Run = run
-	stale := !created && (time.Since(run.CreatedAt) >= jobRetention || !run.Template.UpdatedAt.Equal(template.UpdatedAt))
-	if stale {
+	created := false
+	if !claimed && (time.Since(run.CreatedAt) >= jobRetention || !run.Template.UpdatedAt.Equal(template.UpdatedAt)) {
 		err = confirmJob(ctx, client, run)
 	} else {
-		err = submitJob(ctx, client, run)
+		created, err = submitJob(ctx, client, run)
 	}
 	if err != nil {
 		return known, err
 	}
-	now := time.Now().UTC()
-	run.SubmittedAt = &now
-	// The Job exists. If this write fails, the next request with the key finds the
-	// Job by name and records it then.
-	if err := s.jobs.MarkKubernetesJobRunSubmitted(context.WithoutCancel(ctx), run.ID, now); err != nil {
-		s.logger.Error("failed to record a submitted kubernetes job", "job_run_id", run.ID, "error", err.Error())
-	}
-	return s.readJobRun(ctx, client, run), nil
+	return s.settledJobRun(ctx, client, run, !created), nil
 }
 
-// submitJob creates the run's Job, or confirms that an earlier attempt already did.
-func submitJob(ctx context.Context, client kubernetes.Interface, run store.KubernetesJobRun) error {
+// templateRefusal returns why a template may not run now, or nil.
+func templateRefusal(template store.KubernetesJobTemplate, exists bool, in RunJobInput) error {
+	switch {
+	case !exists:
+		return ErrJobTemplateNotFound
+	case template.ClusterID != in.ClusterID || template.Namespace != in.Namespace:
+		return ErrJobTemplateTargetMismatch
+	case !template.Enabled:
+		return ErrJobTemplateDisabled
+	}
+	return nil
+}
+
+// settledJobRun reports a run whose Job is known to exist or to have existed,
+// recording that if it was not recorded yet. replayed says that this call did not
+// create the Job.
+//
+// Failing to read the Job's state does not fail the request, which would invite a
+// retry.
+func (s *Service) settledJobRun(ctx context.Context, client kubernetes.Interface, run store.KubernetesJobRun, replayed bool) JobRun {
+	if run.SubmittedAt == nil {
+		now := time.Now().UTC()
+		run.SubmittedAt = &now
+		// If this write fails, the next request with the key finds the Job by name and
+		// records it then.
+		if err := s.jobs.MarkKubernetesJobRunSubmitted(context.WithoutCancel(ctx), run.ID, now); err != nil {
+			s.logger.Error("failed to record a submitted kubernetes job", "job_run_id", run.ID, "error_class", errorClass(err))
+		}
+	}
+	view := JobRun{Run: run}
+	if err := loadJobState(ctx, client, &view); err != nil {
+		view = JobRun{Run: run, State: JobStateUnknown}
+	}
+	view.Replayed = replayed
+	return view
+}
+
+// submitJob creates the run's Job and reports whether this call did it. A Job that
+// is already there came from an earlier attempt or a concurrent one.
+func submitJob(ctx context.Context, client kubernetes.Interface, run store.KubernetesJobRun) (created bool, err error) {
 	job := buildJob(run)
 	job.Name = run.JobName
-	_, err := client.BatchV1().Jobs(run.Template.Namespace).Create(ctx, job, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		return confirmJob(ctx, client, run)
+	_, err = client.BatchV1().Jobs(run.Template.Namespace).Create(ctx, job, metav1.CreateOptions{})
+	switch {
+	case err == nil:
+		return true, nil
+	case apierrors.IsAlreadyExists(err):
+		return false, confirmJob(ctx, client, run)
+	case refusedByAPIServer(err):
+		return false, translateClientError(err)
 	}
-	return jobSubmitError(err)
+	return false, &JobOutcomeUnknownError{RunID: run.ID}
 }
 
 // confirmJob checks that the run's Job exists, without creating it.
@@ -296,19 +354,25 @@ func confirmJob(ctx context.Context, client kubernetes.Interface, run store.Kube
 	case apierrors.IsNotFound(err):
 		return ErrJobRunExpired
 	case err != nil:
-		return jobSubmitError(err)
+		// Failing to look says nothing about whether the Job is there.
+		return &JobOutcomeUnknownError{RunID: run.ID}
 	case existing.Labels[jobRunLabel] != run.ID:
 		return ErrJobNameConflict
 	}
 	return nil
 }
 
-func jobSubmitError(err error) error {
-	err = translateClientError(err)
-	if errors.Is(err, ErrClusterAPIUnavailable) {
-		return ErrJobRunOutcomeUnknown
+// refusedByAPIServer reports whether err proves that a create did not happen. Only a
+// 4xx answer does. A dropped connection, a response cut off halfway or a 5xx can all
+// follow a create that succeeded, and calling those a refusal would invite the
+// caller to run the Job again under a new key.
+func refusedByAPIServer(err error) bool {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return false
 	}
-	return err
+	code := status.Status().Code
+	return code >= 400 && code < 500 && !apierrors.IsTimeout(err)
 }
 
 // buildJob renders a run's template. The caller names the Job.
@@ -394,22 +458,6 @@ func (s *Service) doGetJobRun(ctx context.Context, p Principal, clusterID, runID
 	return view, nil
 }
 
-func (s *Service) replayedJobRun(ctx context.Context, client kubernetes.Interface, run store.KubernetesJobRun) JobRun {
-	view := s.readJobRun(ctx, client, run)
-	view.Replayed = true
-	return view
-}
-
-// readJobRun reads the Job's state after it was accepted. Failing to read it does
-// not fail the request, which would invite a retry.
-func (s *Service) readJobRun(ctx context.Context, client kubernetes.Interface, run store.KubernetesJobRun) JobRun {
-	view := JobRun{Run: run}
-	if err := loadJobState(ctx, client, &view); err != nil {
-		return JobRun{Run: run, State: JobStateUnknown}
-	}
-	return view
-}
-
 // loadJobState fills view with the state of its Job.
 func loadJobState(ctx context.Context, client kubernetes.Interface, view *JobRun) error {
 	namespace := view.Run.Template.Namespace
@@ -489,6 +537,6 @@ func validIdempotencyKey(key string) bool {
 
 // jobStoreError logs a database failure and returns the sentinel callers may see.
 func (s *Service) jobStoreError(err error) error {
-	s.logger.Error("kubernetes job store failed", "error", err.Error())
+	s.logger.Error("kubernetes job store failed", "error_class", errorClass(err))
 	return ErrJobStoreUnavailable
 }

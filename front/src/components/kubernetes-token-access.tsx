@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useId, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { LoaderCircle } from "lucide-react"
@@ -170,22 +170,11 @@ export function KubernetesTokenAccessEditor({
           {clustersQuery.isLoading ? (
             <Loading label="加载集群列表…" />
           ) : clustersQuery.isError ? (
-            <Input
-              className="font-mono"
-              aria-label="集群 ID，多个用逗号分隔"
-              value={value.clusters.join(",")}
-              onChange={(event) =>
-                setClusters(
-                  event.target.value
-                    .split(",")
-                    .map((entry) => entry.trim())
-                    .filter(Boolean)
-                )
-              }
-              placeholder="air,tiger"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
+            <ClusterIDInput
+              initial={value.clusters}
+              // Templates are left alone here: an id that is only half typed would
+              // otherwise drop the templates of the cluster it is going to name.
+              onChange={(next) => onChange({ ...value, clusters: next })}
             />
           ) : (
             <>
@@ -268,9 +257,13 @@ export function KubernetesTokenAccessEditor({
               {staleTemplates.map((entry) => (
                 <Option
                   key={entry}
-                  label={entry}
+                  label={templates.find((t) => t.id === entry)?.name ?? entry}
                   detail={
-                    templatesQuery.isError ? "无法加载详情" : "已删除，请取消勾选"
+                    templatesQuery.isError
+                      ? "无法加载详情"
+                      : templates.some((t) => t.id === entry)
+                        ? "所在集群未授权"
+                        : "已删除，请取消勾选"
                   }
                   checked
                   onToggle={() =>
@@ -283,6 +276,14 @@ export function KubernetesTokenAccessEditor({
               ))}
             </>
           )}
+          {templatesQuery.isError ? (
+            <p role="alert" className="text-destructive text-xs">
+              无法加载 Job 模板，暂时不能授予新模板。
+              {staleTemplates.length > 0
+                ? "取消某个集群的授权时，请把它的模板一起取消勾选，否则无法保存。"
+                : ""}
+            </p>
+          ) : null}
           <p id={`${id}-templates-hint`} className="text-muted-foreground text-xs">
             {templatesQuery.isSuccess && offeredTemplates.length === 0
               ? "所选集群还没有 Job 模板。"
@@ -304,6 +305,38 @@ function toggled(values: string[], value: string): string[] {
   return values.includes(value)
     ? values.filter((entry) => entry !== value)
     : [...values, value]
+}
+
+// ClusterIDInput takes cluster ids as text. It keeps what was typed: rebuilding the
+// text from the parsed ids would delete a comma as soon as it was entered.
+function ClusterIDInput({
+  initial,
+  onChange,
+}: {
+  initial: string[]
+  onChange: (clusters: string[]) => void
+}) {
+  const [text, setText] = useState(initial.join(","))
+  return (
+    <Input
+      className="font-mono"
+      aria-label="集群 ID，多个用逗号分隔"
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value)
+        onChange(
+          event.target.value
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter(Boolean)
+        )
+      }}
+      placeholder="air,tiger"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+    />
+  )
 }
 
 function Loading({ label }: { label: string }) {

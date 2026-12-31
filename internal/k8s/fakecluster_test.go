@@ -58,6 +58,11 @@ type fakeCluster struct {
 	writes []writeRecord
 	// creates records the path of every stored create.
 	creates []string
+	// cutCreates stores a create but breaks the connection halfway through the
+	// answer.
+	cutCreates bool
+	// admit, when set, changes a submitted object the way an admission webhook would.
+	admit func(metav1.Object)
 	// exec answers pods/exec requests; execs records them.
 	exec  http.HandlerFunc
 	execs []*http.Request
@@ -127,6 +132,9 @@ func (c *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
+		if c.cutCreates {
+			w = cutResponse{w}
+		}
 		k8stest.ServeCreate(w, r, func(path string) bool {
 			_, ok := c.objectAt(path)
 			return ok
@@ -190,6 +198,13 @@ func (c *fakeCluster) handlePut(w http.ResponseWriter, r *http.Request) {
 		statusError(w, r, http.StatusConflict, "Conflict",
 			"Operation cannot be fulfilled on the resource: the object has been modified; please apply your changes to the latest version and try again")
 		return
+	}
+
+	if c.admit != nil {
+		if raw, err = admitObject(raw, contentType, c.admit); err != nil {
+			statusError(w, r, http.StatusInternalServerError, "InternalError", "admission failed")
+			return
+		}
 	}
 
 	next := nextResourceVersion(storedVersion)
@@ -339,6 +354,25 @@ func (c *fakeCluster) execRequests() []*http.Request {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]*http.Request(nil), c.execs...)
+}
+
+// cutResponse promises a longer body than it sends, so the server drops the
+// connection and the client sees the answer end early.
+type cutResponse struct{ http.ResponseWriter }
+
+func (w cutResponse) WriteHeader(code int) {
+	w.Header().Set("Content-Length", "1000000")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// admitObject applies an admission change to a submitted body.
+func admitObject(raw []byte, contentType string, admit func(metav1.Object)) ([]byte, error) {
+	obj, err := decodeAnyObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	admit(obj)
+	return encodeObject(obj, contentType)
 }
 
 // removeObject deletes a stored object.

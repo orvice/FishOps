@@ -105,7 +105,7 @@ func UpdateWorkloadImage(ctx context.Context, client kubernetes.Interface, in Up
 
 	return mutateWorkload(ctx, client, workloadTarget{
 		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
-	}, func(current workloadObject) ([]FieldChange, error) {
+	}, func(current workloadObject) error {
 		containers := current.podContainers()
 		index := -1
 		names := make([]string, 0, len(containers))
@@ -116,19 +116,14 @@ func UpdateWorkloadImage(ctx context.Context, client kubernetes.Interface, in Up
 			}
 		}
 		if index < 0 {
-			return nil, fmt.Errorf("%w: %q is not a container of %s %q; available: %s",
+			return fmt.Errorf("%w: %q is not a container of %s %q; available: %s",
 				ErrContainerNotInWorkload, containerName, kind, in.Name, strings.Join(names, ", "))
 		}
-		before := containers[index].Image
-		if before == image {
-			return nil, fmt.Errorf("%w: container %q already runs image %q", ErrWriteFieldUnchanged, containerName, image)
+		if containers[index].Image == image {
+			return fmt.Errorf("%w: container %q already runs image %q", ErrWriteFieldUnchanged, containerName, image)
 		}
 		current.setContainerImage(index, image)
-		return []FieldChange{{
-			Field:  imageField(containerName),
-			Before: before,
-			After:  image,
-		}}, nil
+		return nil
 	})
 }
 
@@ -162,17 +157,12 @@ func ScaleWorkload(ctx context.Context, client kubernetes.Interface, in ScaleWor
 
 	return mutateWorkload(ctx, client, workloadTarget{
 		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
-	}, func(current workloadObject) ([]FieldChange, error) {
-		before := current.replicas()
-		if before == in.Replicas {
-			return nil, fmt.Errorf("%w: %s %q already has %d replica(s)", ErrWriteFieldUnchanged, kind, in.Name, in.Replicas)
+	}, func(current workloadObject) error {
+		if current.replicas() == in.Replicas {
+			return fmt.Errorf("%w: %s %q already has %d replica(s)", ErrWriteFieldUnchanged, kind, in.Name, in.Replicas)
 		}
 		current.setReplicas(in.Replicas)
-		return []FieldChange{{
-			Field:  replicasField,
-			Before: fmt.Sprintf("%d", before),
-			After:  fmt.Sprintf("%d", in.Replicas),
-		}}, nil
+		return nil
 	})
 }
 
@@ -197,20 +187,13 @@ func RestartWorkload(ctx context.Context, client kubernetes.Interface, in Restar
 	if err != nil {
 		return WorkloadWriteResult{}, err
 	}
-	// The timestamp is the value of the change, so it is computed once and
-	// recorded in the audit row rather than generated twice.
 	restartedAt := time.Now().UTC().Format(time.RFC3339)
 
 	return mutateWorkload(ctx, client, workloadTarget{
 		Kind: kind, Namespace: in.Namespace, Name: in.Name, ResourceVersion: in.ResourceVersion, DryRun: in.DryRun,
-	}, func(current workloadObject) ([]FieldChange, error) {
-		before := current.restartedAt()
+	}, func(current workloadObject) error {
 		current.setRestartedAt(restartedAt)
-		return []FieldChange{{
-			Field:  restartedAtField,
-			Before: before,
-			After:  restartedAt,
-		}}, nil
+		return nil
 	})
 }
 
@@ -275,7 +258,7 @@ type containerRef struct {
 }
 
 // mutateWorkload runs the shared read-verify-mutate-update-readback sequence.
-func mutateWorkload(ctx context.Context, client kubernetes.Interface, target workloadTarget, mutate func(workloadObject) ([]FieldChange, error)) (WorkloadWriteResult, error) {
+func mutateWorkload(ctx context.Context, client kubernetes.Interface, target workloadTarget, mutate func(workloadObject) error) (WorkloadWriteResult, error) {
 	if client == nil {
 		return WorkloadWriteResult{}, ErrRegistryNotConfigured
 	}
@@ -292,8 +275,7 @@ func mutateWorkload(ctx context.Context, client kubernetes.Interface, target wor
 	}
 
 	before := writableFields(target.Kind, current)
-	changes, err := mutate(current)
-	if err != nil {
+	if err := mutate(current); err != nil {
 		return WorkloadWriteResult{}, err
 	}
 
@@ -301,14 +283,11 @@ func mutateWorkload(ctx context.Context, client kubernetes.Interface, target wor
 	if err != nil {
 		return WorkloadWriteResult{}, err
 	}
+	// The changes come from the server's answer rather than the request, so a value
+	// that an admission webhook rewrote is reported and audited as it was stored.
+	changes := diffFields(before, writableFields(target.Kind, updated))
 	if target.DryRun {
-		// The changes come from the server's answer rather than the request, so an
-		// admission webhook that rewrites the image shows up here.
-		return WorkloadWriteResult{
-			DryRun:          true,
-			ResourceVersion: target.ResourceVersion,
-			Changes:         diffFields(before, writableFields(target.Kind, updated)),
-		}, nil
+		return WorkloadWriteResult{DryRun: true, ResourceVersion: target.ResourceVersion, Changes: changes}, nil
 	}
 
 	return buildWorkloadResult(ctx, client, target, updated, changes)

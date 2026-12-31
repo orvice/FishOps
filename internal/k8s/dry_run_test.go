@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/orvice/FishOps/internal/store"
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // last returns the most recent audit row.
@@ -127,6 +129,30 @@ func TestDryRunNeedsWritePermission(t *testing.T) {
 				t.Errorf("a denied dry run reached the cluster: %s", strings.Join(paths, ", "))
 			}
 		})
+	}
+}
+
+// TestChangesShowWhatAdmissionStored proves the preflight, the submit and the audit row
+// agree when a webhook rewrites the submitted image.
+func TestChangesShowWhatAdmissionStored(t *testing.T) {
+	f := newDualClusterFixture(t)
+	f.air.admit = func(obj metav1.Object) {
+		if deployment, ok := obj.(*appsv1.Deployment); ok {
+			container := &deployment.Spec.Template.Spec.Containers[0]
+			container.Image = "mirror/" + container.Image
+		}
+	}
+	sink := &captureSink{}
+	svc := NewService(f.reg, WithAuditSink(sink))
+	want := []FieldChange{{Field: "containers[app].image", Before: "air-image:v1", After: "mirror/air-image:v2"}}
+	for _, dryRun := range []bool{true, false} {
+		_, _, _, changes, err := dryRunCases()["image"].write(svc, writerPrincipal(), "100", dryRun)
+		if err != nil || !reflect.DeepEqual(changes, want) {
+			t.Errorf("dryRun=%t: changes = %+v, %v, want %+v", dryRun, changes, err, want)
+		}
+		if got := sink.last(t).Metadata[MetadataAfter]; got != "containers[app].image=mirror/air-image:v2" {
+			t.Errorf("dryRun=%t: audited after = %q", dryRun, got)
+		}
 	}
 }
 

@@ -27,7 +27,8 @@ func (t *tools) registerKubernetesJobTools(srv *mcp.Server) {
 		Name: runJobToolName,
 		Description: "Create a one-shot Job from an approved template. cluster_id and namespace must match the template. " +
 			"idempotency_key is REQUIRED unless dry_run is set: choose a new one for each intended run and send the same one when " +
-			"retrying, and at most one Job is created. replayed=true means the key had already been used and nothing was created. " +
+			"retrying, and at most one Job is created. replayed=true means this call created nothing because the key already has a Job. " +
+			"If the outcome is reported as unknown the Job may exist: never switch to a new key, retry with the same one or look up the run_id in the error. " +
 			"Set dry_run to have the API server validate the Job without creating it. " +
 			"A failed Job is never retried automatically. The call returns once the Job is accepted; follow it with " + getJobRunToolName + ".",
 	}, t.runK8sJob)

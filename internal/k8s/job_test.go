@@ -1,11 +1,16 @@
 package k8s
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,7 +18,9 @@ import (
 	"github.com/orvice/FishOps/internal/store/storetest"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 const jobsPath = "/apis/batch/v1/namespaces/" + fixtureNamespace + "/jobs"
@@ -116,14 +123,22 @@ func TestRunJobIsIdempotent(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
+	var fresh atomic.Int32
 	for range 4 {
 		wg.Go(func() {
-			if _, err := f.svc.RunJob(context.Background(), f.runner(), f.input("deploy-2")); err != nil {
+			run, err := f.svc.RunJob(context.Background(), f.runner(), f.input("deploy-2"))
+			if err != nil {
 				t.Errorf("concurrent run: %v", err)
+			}
+			if !run.Replayed {
+				fresh.Add(1)
 			}
 		})
 	}
 	wg.Wait()
+	if fresh.Load() != 1 {
+		t.Errorf("%d concurrent calls claim to have created the job, want 1", fresh.Load())
+	}
 	if created := f.air.createdPaths(); len(created) != 2 {
 		t.Errorf("created %v, want one job per key", created)
 	}
@@ -167,10 +182,63 @@ func TestRunJobRecoversAnUnconfirmedRun(t *testing.T) {
 		f := newJobFixture(t)
 		first := f.run(t, "k")
 		f.forgetSubmission(t, first.Run, func(*store.KubernetesJobRun) {})
-		if run := f.run(t, "k"); run.Run.SubmittedAt == nil || len(f.air.createdPaths()) != 1 {
+		if run := f.run(t, "k"); run.Run.SubmittedAt == nil || !run.Replayed || len(f.air.createdPaths()) != 1 {
 			t.Errorf("retry = %+v, want the existing job confirmed", run)
 		}
 	})
+
+	// The caller must not read this as a refusal: a new key would run the job twice.
+	t.Run("the answer was cut off", func(t *testing.T) {
+		f := newJobFixture(t)
+		runID := f.runWithCutAnswer(t, "k")
+		if got := f.sink.last(t); got.Success || got.Metadata[MetadataResult] != "unknown" || got.Metadata["job_run_id"] != runID {
+			t.Errorf("audit = %+v, want unknown for %s", got, runID)
+		}
+		if state, err := f.svc.GetJobRun(ctx, readerPrincipal(), "air", runID); err != nil || state.State != JobStatePending {
+			t.Errorf("lookup = %+v, %v, want the job that was created", state, err)
+		}
+		if run := f.run(t, "k"); !run.Replayed || len(f.air.createdPaths()) != 1 {
+			t.Errorf("retry = %+v, want a replay", run)
+		}
+	})
+
+	withdrawn := map[string]struct {
+		withdraw func(*jobFixture) error
+		want     error
+	}{
+		"disabled": {func(f *jobFixture) error {
+			f.template.Enabled = false
+			_, _, err := f.manager.Update(ctx, adminPrincipalForJobs(), f.template)
+			return err
+		}, ErrJobTemplateDisabled},
+		"deleted": {func(f *jobFixture) error {
+			_, err := f.manager.Delete(ctx, adminPrincipalForJobs(), f.template.ID)
+			return err
+		}, ErrJobTemplateNotFound},
+	}
+	for name, c := range withdrawn {
+		t.Run("the template was "+name+" meanwhile", func(t *testing.T) {
+			f := newJobFixture(t)
+			f.runWithCutAnswer(t, "k")
+			f.air.setStatus(http.StatusServiceUnavailable)
+			if _, err := f.svc.RunJob(ctx, f.runner(), f.input("never-created")); !errors.Is(err, ErrJobRunOutcomeUnknown) {
+				t.Fatalf("outage: %v", err)
+			}
+			f.air.setStatus(0)
+			if err := c.withdraw(f); err != nil {
+				t.Fatalf("withdraw: %v", err)
+			}
+			if run := f.run(t, "k"); !run.Replayed || run.State != JobStatePending {
+				t.Errorf("retry = %+v, want the job that was created", run)
+			}
+			if _, err := f.svc.RunJob(ctx, f.runner(), f.input("never-created")); !errors.Is(err, c.want) {
+				t.Errorf("retry without a job: %v, want %v", err, c.want)
+			}
+			if created := f.air.createdPaths(); len(created) != 1 {
+				t.Errorf("created %v, want nothing from a withdrawn template", created)
+			}
+		})
+	}
 
 	stale := map[string]func(*store.KubernetesJobRun){
 		"too old":          func(r *store.KubernetesJobRun) { r.CreatedAt = time.Now().Add(-jobRetention) },
@@ -195,6 +263,23 @@ func TestRunJobRecoversAnUnconfirmedRun(t *testing.T) {
 	}
 }
 
+// runWithCutAnswer runs the template while the cluster creates the Job but breaks off
+// its answer, and returns the run id the error names.
+func (f *jobFixture) runWithCutAnswer(t *testing.T, key string) string {
+	t.Helper()
+	f.air.cutCreates = true
+	_, err := f.svc.RunJob(context.Background(), f.runner(), f.input(key))
+	f.air.cutCreates = false
+	var unknown *JobOutcomeUnknownError
+	if !errors.As(err, &unknown) || !strings.Contains(err.Error(), unknown.RunID) {
+		t.Fatalf("run with a cut answer: %v, want an unknown outcome naming the run", err)
+	}
+	if created := f.air.createdPaths(); len(created) != 1 {
+		t.Fatalf("created %v, want the job to exist", created)
+	}
+	return unknown.RunID
+}
+
 // forgetSubmission rewrites a run as if the process had stopped before recording
 // that its Job was accepted.
 func (f *jobFixture) forgetSubmission(t *testing.T, run store.KubernetesJobRun, change func(*store.KubernetesJobRun)) {
@@ -202,6 +287,52 @@ func (f *jobFixture) forgetSubmission(t *testing.T, run store.KubernetesJobRun, 
 	run.SubmittedAt = nil
 	change(&run)
 	f.jobs.PutKubernetesJobRun(run)
+}
+
+// TestOnlyA4xxProvesAJobWasNotCreated pins which failures may be reported as a
+// refusal.
+func TestOnlyA4xxProvesAJobWasNotCreated(t *testing.T) {
+	jobs := schema.GroupResource{Group: "batch", Resource: "jobs"}
+	cases := map[string]struct {
+		err  error
+		want bool
+	}{
+		"forbidden":      {apierrors.NewForbidden(jobs, "j", nil), true},
+		"invalid":        {apierrors.NewInvalid(schema.GroupKind{Kind: "Job"}, "j", nil), true},
+		"throttled":      {apierrors.NewTooManyRequests("busy", 1), true},
+		"internal error": {apierrors.NewInternalError(errors.New("etcd")), false},
+		"timeout":        {apierrors.NewTimeoutError("slow", 1), false},
+		"cut off":        {fmt.Errorf("read: %w", io.ErrUnexpectedEOF), false},
+		"bad answer":     {errors.New("cannot decode"), false},
+	}
+	for name, c := range cases {
+		if got := refusedByAPIServer(c.err); got != c.want {
+			t.Errorf("%s: refused = %t, want %t", name, got, c.want)
+		}
+	}
+}
+
+// brokenJobStore fails with an error that names a host.
+type brokenJobStore struct{ store.KubernetesJobStore }
+
+func (brokenJobStore) GetKubernetesJobRun(context.Context, string) (store.KubernetesJobRun, error) {
+	return store.KubernetesJobRun{}, errors.New("dial tcp " + leakMarker)
+}
+
+// TestJobStoreErrorsAreNotLeaked proves a database error reaches neither the caller,
+// the log nor the audit row.
+func TestJobStoreErrorsAreNotLeaked(t *testing.T) {
+	f := newJobFixture(t)
+	var logs bytes.Buffer
+	svc := NewService(f.reg, WithAuditSink(f.sink), WithJobStore(brokenJobStore{f.jobs}),
+		WithServiceLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	_, err := svc.RunJob(context.Background(), f.runner(), f.input("k"))
+	if !errors.Is(err, ErrJobStoreUnavailable) || logs.Len() == 0 {
+		t.Fatalf("run = %v, logs = %q, want a logged store failure", err, logs.String())
+	}
+	if seen := err.Error() + logs.String() + f.sink.last(t).Error; strings.Contains(seen, leakMarker) {
+		t.Errorf("the database error leaked: %s", seen)
+	}
 }
 
 // TestRunJobRefusals proves each refusal has its own error, creates nothing and is

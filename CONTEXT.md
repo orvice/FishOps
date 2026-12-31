@@ -357,6 +357,7 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - id 由集群、命名空间与幂等键得出，同一个键最多创建一个 Job。
 - `submitted_at` 为空表示集群还没有确认过这个 Job（`unconfirmed`），不等于没有创建。
 - 已确认的运行不会重新创建，即使 Job 已被清理（`gone`）。
+- `replayed` 表示这次请求没有新建 Job，不表示请求失败。
 
 ## KubernetesWriteOutcome
 

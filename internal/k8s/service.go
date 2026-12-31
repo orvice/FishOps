@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -142,9 +143,13 @@ func (s *Service) saveAudit(ctx context.Context, entry store.AuditLog) {
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	if err := s.audit.SaveAuditLog(auditCtx, entry); err != nil {
-		s.logger.Error("failed to save kubernetes audit log", "action", entry.Action, "error", err.Error())
+		s.logger.Error("failed to save kubernetes audit log", "action", entry.Action, "error_class", errorClass(err))
 	}
 }
+
+// errorClass names an error's type for a log line. A database error's text can carry
+// a host, so it is never logged.
+func errorClass(err error) string { return fmt.Sprintf("%T", err) }
 
 // auditErrorSummary returns the message an audit row should carry for err.
 //
