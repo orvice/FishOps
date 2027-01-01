@@ -17,7 +17,7 @@ MongoDB 是监控业务配置和运行状态的主要数据源；Redis 用于登
 - ACME 证书托管与面向 Server 的证书分发
 - 公网 IP 追踪（DDNS 观测）与公网 IP 轮换
 - 多集群 Kubernetes 只读/受控写管理
-- 可选 S3 / S3 兼容对象存储归档检查结果
+- 可选按天归档检查结果与审计日志到 S3 / S3 兼容对象存储，并清理过期数据
 - Connect gRPC-Web API 端点：`/api/grpc`
 - MCP Streamable HTTP 端点：`/api/mcp`
 
@@ -109,10 +109,10 @@ VITE_API_TARGET=http://localhost:8080 pnpm dev
 | --- | --- | --- |
 | `store.mongo.<key>` | 是 | Butterfly MongoDB store 配置（`uri` 等），框架按 key 初始化 client |
 | `store.redis.<key>` | 是 | Butterfly Redis store 配置（`addr` / `password` / `db`） |
-| `store.s3.<key>` | 否 | Butterfly S3 store 配置，启用检查结果归档时需要 |
+| `store.s3.<key>` | 否 | Butterfly S3 store 配置，启用归档时需要 |
 | `mongo.client_key` / `mongo.database` | 是 | FishOps 使用的 Mongo client key（默认 `primary`）与数据库名（默认 `neo_line`） |
 | `redis.session_client_key` | 是 | Bearer token 会话使用的 Redis client key（默认 `session`） |
-| `archive.*` | 否 | 检查结果归档：`client_key`、`prefix`、`batch_size`、`flush_interval_seconds`；`client_key` 为空时不启用 |
+| `archive.*` | 否 | 归档与数据清理：`monitor_results` 与 `audit_logs` 各自的 `client_key`、`retention_days`，以及公共的 `prefix`；`client_key` 为空时不归档 |
 | `ssh.*` | 否 | SSH 远程执行：`key_path`、`user`、`port`、`known_hosts_path`、`insecure_skip_host_key`；`key_path` 为空时不启用 SSH API 与 MCP SSH 工具 |
 | `log.level` / `log.format` | 否 | 日志级别（`debug`/`info`/`warn`/`error`）与格式（`text`/`json`） |
 

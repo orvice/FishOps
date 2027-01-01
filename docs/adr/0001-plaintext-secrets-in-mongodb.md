@@ -12,7 +12,7 @@ FishOps 首版 ACME 证书管理需要在 MongoDB 中持久化 fullchain、证�
 
 - 上述 Secret **以明文字段** 存入 MongoDB 相应 collection（`managed_certificates` 嵌套版本、`certificate_issuers`、`dns_provider_accounts`）。
 - 所有 Admin / Server **读取接口**、审计日志与结构化运行日志 **永不返回** 这些 Secret 明文。
-- 现有 S3 archiver **继续只归档** `monitor_results`；**绝不** 接收证书 PEM、account key、EAB 或 DNS 凭据。
+- S3 归档只包含 `monitor_results` 与 `audit_logs`（后者见 [ADR-0014](./0014-archive-before-purge.md)）；**绝不** 接收证书 PEM、account key、EAB 或 DNS 凭据。
 - MongoDB 备份与副本因此 **同样包含** 这些 Secret；部署方必须按此假设保护数据库与备份访问路径。
 
 ## 后果

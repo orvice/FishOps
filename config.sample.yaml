@@ -20,7 +20,7 @@ store:
       addr: "localhost:6379"
       password: ""
       db: 0
-  # S3 / S3 兼容对象存储，仅在启用检查结果归档时需要。
+  # S3 / S3 兼容对象存储，仅在启用归档时需要。
   # 详见 https://butterfly.orz.ee/stores/s3.html
   # s3:
   #   archive:
@@ -41,12 +41,15 @@ mongo:
 redis:
   session_client_key: "session"
 
-# 检查结果归档（可选）。client_key 为空时不启用归档。
+# 归档与数据清理（可选）。某一项的 client_key 为空时不归档该类数据。
 # archive:
-#   client_key: "archive"          # 指向上面 store.s3.<key>
-#   prefix: "monitor_results"      # 对象 key 前缀，默认 monitor_results
-#   batch_size: 100                # 单批最大结果数，默认 100
-#   flush_interval_seconds: 60     # 刷写间隔秒数，默认 60
+#   prefix: ""                       # 所有文件的公共路径前缀
+#   monitor_results:
+#     client_key: "archive"          # 指向上面 store.s3.<key>
+#     retention_days: 30             # 归档后在 MongoDB 保留的天数；0 表示不删除，否则至少 7
+#   audit_logs:                      # 包含执行过的命令，建议使用单独限制访问的 bucket
+#     client_key: "archive_audit"
+#     retention_days: 180
 
 # SSH 远程执行（可选）。key_path 为空时不启用 SSH API 与 MCP SSH 工具。
 # 私钥是本地文件资源，不存入 MongoDB；server 文档只保存连接目标。

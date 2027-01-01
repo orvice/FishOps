@@ -11,7 +11,7 @@
 | 来源 | 事实源 | 归属 Server 的依据 | 保留时间 |
 | --- | --- | --- | --- |
 | 换 IP | `ip_rotation_operations` | `server_id` | 长期 |
-| SSH | `audit_logs`（`resource_type=ssh`） | `resource_id` | 长期 |
+| SSH | `audit_logs`（`resource_type=ssh`） | `resource_id` | 长期；启用[数据清理](./features.md#s3-归档与数据清理)后为 `archive.audit_logs.retention_days` |
 | 证书 | `certificate_operations` | 创建时记录的 `server_ids`；旧记录按证书当前绑定推算 | 删除证书时一并删除 |
 
 SSH 以审计日志为准，因为异步任务只存在 Redis 中，结束 24 小时后清除，而且不记录操作者。

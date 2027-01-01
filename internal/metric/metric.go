@@ -72,6 +72,25 @@ var (
 		[]string{"monitor_id", "server_id"},
 	)
 
+	// ArchiveLastSuccess is when a collection was last archived and purged without an
+	// error. A run with nothing to do counts.
+	ArchiveLastSuccess = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "neoline_archive_last_success_timestamp_seconds",
+			Help: "Unix time of the last archive run that finished without an error.",
+		},
+		[]string{"collection"},
+	)
+
+	// ArchiveFailures counts archive runs that ended with an error.
+	ArchiveFailures = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "neoline_archive_failures_total",
+			Help: "Total number of archive runs that ended with an error.",
+		},
+		[]string{"collection"},
+	)
+
 	// EnabledMonitors reports how many monitors are currently enabled.
 	EnabledMonitors = prometheus.NewGauge(
 		prometheus.GaugeOpts{
@@ -144,6 +163,8 @@ func init() {
 		MonitorStatus,
 		CertificateDaysRemaining,
 		EnabledMonitors,
+		ArchiveLastSuccess,
+		ArchiveFailures,
 		ReconcileTotal,
 		ServerCertListTotal,
 		ServerCertBundleDownloadTotal,
