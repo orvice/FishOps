@@ -2,8 +2,8 @@
 // S3, and deletes the copied rows once they are older than their retention.
 //
 // Nothing is deleted on trust. A day's rows are deleted only after the object holding
-// them has been downloaded and matched against the digest recorded when it was
-// written, and only the rows found in that object are deleted. Objects are never
+// them has been downloaded and matched against the digest and row count recorded when it
+// was written, and only the rows found in that object are deleted. Objects are never
 // overwritten or deleted, so neither a second replica nor a retry can damage one.
 package archive
 
@@ -24,14 +24,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/orvice/FishOps/internal/metric"
 	"github.com/orvice/FishOps/internal/store"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (
-	day        = 24 * time.Hour
-	dateLayout = "2006-01-02"
+	day = 24 * time.Hour
 
 	// settleTime is how long a day is left alone after it ends. A row is written when
 	// its probe or request finishes but is dated when it started.
@@ -55,8 +55,9 @@ type Store interface {
 	DeleteArchivedRows(ctx context.Context, c store.ArchiveCollection, from, to time.Time, ids []any) error
 	ListArchiveParts(ctx context.Context, c store.ArchiveCollection) ([]store.ArchivePart, error)
 	SaveArchivePart(ctx context.Context, part store.ArchivePart) (bool, error)
+	StartArchivePurge(ctx context.Context, part store.ArchivePart, at time.Time) (bool, error)
 	MarkArchivePartPurged(ctx context.Context, id string, at time.Time) error
-	ForgetArchivePart(ctx context.Context, id string) error
+	ForgetArchivePart(ctx context.Context, part store.ArchivePart) error
 }
 
 var _ Store = (*store.MongoStore)(nil)
@@ -93,6 +94,9 @@ func New(st Store, prefix string, sources []Source, logger *slog.Logger) *Archiv
 // Run archives finished days now and then every hour, until ctx is cancelled. A failed
 // run is logged and repeated at the next one; it leaves nothing that needs cleaning up.
 func (a *Archiver) Run(ctx context.Context) {
+	for _, source := range a.sources {
+		a.restoreMetrics(ctx, source)
+	}
 	ticker := time.NewTicker(runInterval)
 	defer ticker.Stop()
 	for {
@@ -105,6 +109,22 @@ func (a *Archiver) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// restoreMetrics reports the last known success before the first run, and 0 when there is
+// none. Otherwise a restart during an outage would leave no series to alert on.
+func (a *Archiver) restoreMetrics(ctx context.Context, source Source) {
+	name := source.Collection.Name()
+	parts, err := a.store.ListArchiveParts(ctx, source.Collection)
+	if err != nil {
+		a.logger.Warn("cannot read the last archive time", "collection", name, "error", err.Error())
+	}
+	last := int64(0)
+	for _, part := range parts {
+		last = max(last, part.ArchivedAt.Unix())
+	}
+	metric.ArchiveLastSuccess.WithLabelValues(name).Set(float64(last))
+	metric.ArchiveFailures.WithLabelValues(name).Add(0)
 }
 
 func (a *Archiver) runSource(ctx context.Context, source Source) {
@@ -132,12 +152,11 @@ func (a *Archiver) archive(ctx context.Context, source Source) error {
 	if err != nil {
 		return err
 	}
-	// count is how many parts a day has; open marks the days with one not purged yet.
-	count, open := map[string]int{}, map[string]bool{}
+	partsOf, unpurged := map[store.ArchiveDay]int{}, map[store.ArchiveDay]bool{}
 	for _, part := range parts {
-		count[part.Day]++
+		partsOf[part.Day]++
 		if part.PurgedAt == nil {
-			open[part.Day] = true
+			unpurged[part.Day] = true
 		}
 	}
 
@@ -153,12 +172,12 @@ func (a *Archiver) archive(ctx context.Context, source Source) error {
 		}
 		start := startOfDay(at)
 		from = start.Add(day)
-		date := start.Format(dateLayout)
-		if open[date] {
+		date := store.ArchiveDayOf(start)
+		if unpurged[date] {
 			continue
 		}
-		// Either the day was never archived, or rows turned up after it was purged.
-		if err := a.archiveDay(ctx, source, start, count[date]+1); err != nil {
+		// Either the day was never archived, or it has rows that its last purge left.
+		if err := a.archiveDay(ctx, source, start, partsOf[date]+1); err != nil {
 			return fmt.Errorf("archive %s: %w", date, err)
 		}
 		done++
@@ -186,8 +205,12 @@ func (a *Archiver) archiveDay(ctx context.Context, source Source, start time.Tim
 	if err := zipped.Close(); err != nil {
 		return err
 	}
+	if rows == 0 {
+		// Another replica purged the day in the meantime.
+		return nil
+	}
 
-	name, date := source.Collection.Name(), start.Format(dateLayout)
+	name, date := source.Collection.Name(), store.ArchiveDayOf(start)
 	sum := sha256.Sum256(body.Bytes())
 	digest := hex.EncodeToString(sum[:])
 	part := store.ArchivePart{
@@ -199,7 +222,7 @@ func (a *Archiver) archiveDay(ctx context.Context, source Source, start time.Tim
 		// The digest makes the key unique to the content. A second replica that read
 		// fewer rows, because the first was already purging them, writes a different
 		// object instead of replacing the complete one.
-		Key:        path.Join(a.prefix, name, start.Format("2006/01"), date+"-"+digest[:12]+".jsonl.gz"),
+		Key:        path.Join(a.prefix, name, start.Format("2006/01"), string(date)+"-"+digest[:12]+".jsonl.gz"),
 		Rows:       rows,
 		Bytes:      int64(body.Len()),
 		SHA256:     digest,
@@ -221,16 +244,17 @@ func (a *Archiver) archiveDay(ctx context.Context, source Source, start time.Tim
 	return nil
 }
 
-// purge deletes the rows of archived days that are past their retention.
+// purge deletes the rows of archived days that are past their retention. An object that
+// cannot be used keeps its own rows in MongoDB and does not hold up the other days; any
+// other failure ends the run, because the next day would meet it too.
 func (a *Archiver) purge(ctx context.Context, source Source) error {
 	parts, err := a.store.ListArchiveParts(ctx, source.Collection)
 	if err != nil {
 		return err
 	}
-	// Dates in this layout sort as text.
-	oldestKept := startOfDay(a.now()).AddDate(0, 0, -source.RetentionDays).Format(dateLayout)
-	var unusable error
-	done := 0
+	oldestKept := store.ArchiveDayOf(a.now().UTC().AddDate(0, 0, -source.RetentionDays))
+	var firstFailure error
+	done, failed := 0, 0
 	for _, part := range parts {
 		if part.PurgedAt != nil || part.Day >= oldestKept {
 			continue
@@ -238,20 +262,45 @@ func (a *Archiver) purge(ctx context.Context, source Source) error {
 		if done == maxDaysPerRun {
 			break
 		}
-		done++
 		err := a.purgePart(ctx, source, part)
-		if errors.Is(err, errUnusable) {
-			// The rows are still in MongoDB, so archive the day again next time.
-			a.logger.Error("archived object is unusable; keeping its rows and archiving the day again",
-				"collection", part.Collection, "day", part.Day, "bucket", part.Bucket, "key", part.Key, "error", err.Error())
-			unusable = err
-			err = a.store.ForgetArchivePart(ctx, part.ID)
+		if err == nil {
+			done++
+			continue
 		}
-		if err != nil {
-			return fmt.Errorf("purge %s: %w", part.Day, err)
+		err = fmt.Errorf("purge %s: %w", part.Day, err)
+		switch {
+		case errors.Is(err, errUnusable):
+			if err := a.abandon(ctx, part, err); err != nil {
+				return err
+			}
+		case errors.Is(err, errRefused):
+		default:
+			return err
+		}
+		failed++
+		if firstFailure == nil {
+			firstFailure = err
 		}
 	}
-	return unusable
+	if failed > 0 {
+		return fmt.Errorf("%d archived objects could not be used, first: %w", failed, firstFailure)
+	}
+	return nil
+}
+
+// abandon gives up on a part whose object is unusable, so that the rows still in MongoDB
+// are archived again at the next run.
+func (a *Archiver) abandon(ctx context.Context, part store.ArchivePart, cause error) error {
+	logger := a.logger.With("collection", part.Collection, "day", part.Day, "part", part.Part,
+		"bucket", part.Bucket, "key", part.Key, "error", cause.Error())
+	if part.PurgeStartedAt == nil {
+		logger.Error("archived object is unusable; keeping its rows and archiving the day again")
+		return a.store.ForgetArchivePart(ctx, part)
+	}
+	// An earlier purge was interrupted. The record is all that says where the rows it
+	// deleted are, so close it instead and let the remaining rows go into another part.
+	logger.Error("archived object became unusable while its rows were being deleted; the deleted ones exist only there")
+	return a.store.MarkArchivePartPurged(ctx, part.ID, a.now())
 }
 
 func (a *Archiver) purgePart(ctx context.Context, source Source, part store.ArchivePart) error {
@@ -259,12 +308,16 @@ func (a *Archiver) purgePart(ctx context.Context, source Source, part store.Arch
 	if err != nil {
 		return err
 	}
-	start, err := time.Parse(dateLayout, part.Day)
+	start, err := part.Day.Start()
 	if err != nil {
 		return err
 	}
 	unzipped, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
+		return err
+	}
+	if started, err := a.store.StartArchivePurge(ctx, part, a.now()); err != nil || !started {
+		// When not started, another replica has replaced the part since it was listed.
 		return err
 	}
 	lines := bufio.NewReader(unzipped)
@@ -298,9 +351,14 @@ func (a *Archiver) purgePart(ctx context.Context, source Source, part store.Arch
 	return nil
 }
 
-// errUnusable reports an object that is missing or is not what was written. Any other
-// failure to read one may be temporary.
-var errUnusable = errors.New("object is missing or does not match its record")
+var (
+	// errUnusable reports an object that is missing or is not what was written. Any
+	// other failure to read one may be temporary.
+	errUnusable = errors.New("object is missing or does not match its record")
+	// errRefused reports that S3 answered but would not return this object, for example
+	// because of its permissions or storage class. Others may still be readable.
+	errRefused = errors.New("S3 refused to return the object")
+)
 
 // fetch downloads a part's object and checks it against the record.
 func fetch(ctx context.Context, source Source, part store.ArchivePart) ([]byte, error) {
@@ -309,10 +367,14 @@ func fetch(ctx context.Context, source Source, part store.ArchivePart) ([]byte, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, objectTimeout)
 	defer cancel()
-	out, err := source.Objects.GetObject(ctx, &s3.GetObjectInput{Bucket: &part.Bucket, Key: &part.Key}, compatible)
+	out, err := source.Objects.GetObject(ctx, &s3.GetObjectInput{Bucket: &part.Bucket, Key: &part.Key}, relaxChecksums)
 	var failure smithy.APIError
 	if errors.As(err, &failure) && failure.ErrorCode() == "NoSuchKey" {
 		return nil, fmt.Errorf("%w: not found", errUnusable)
+	}
+	var answer *smithyhttp.ResponseError
+	if errors.As(err, &answer) && answer.HTTPStatusCode()/100 == 4 {
+		return nil, fmt.Errorf("%w: %w", errRefused, err)
 	}
 	if err != nil {
 		return nil, err
@@ -326,7 +388,33 @@ func fetch(ctx context.Context, source Source, part store.ArchivePart) ([]byte, 
 	if sum := sha256.Sum256(body); hex.EncodeToString(sum[:]) != part.SHA256 {
 		return nil, fmt.Errorf("%w: digest differs", errUnusable)
 	}
+	rows, err := countRows(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnusable, err)
+	}
+	if rows != part.Rows {
+		return nil, fmt.Errorf("%w: it holds %d rows, not %d", errUnusable, rows, part.Rows)
+	}
 	return body, nil
+}
+
+// countRows returns how many lines a compressed object holds.
+func countRows(body []byte) (int64, error) {
+	unzipped, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	var lines lineCounter
+	_, err = io.Copy(&lines, unzipped)
+	return int64(lines), err
+}
+
+// lineCounter counts the line ends written to it.
+type lineCounter int64
+
+func (c *lineCounter) Write(p []byte) (int, error) {
+	*c += lineCounter(bytes.Count(p, []byte{'\n'}))
+	return len(p), nil
 }
 
 func put(ctx context.Context, source Source, key string, body []byte) error {
@@ -338,13 +426,13 @@ func put(ctx context.Context, source Source, key string, body []byte) error {
 		Body:   bytes.NewReader(body),
 		// Not Content-Encoding, which would make some clients decompress on download.
 		ContentType: aws.String("application/gzip"),
-	}, compatible)
+	}, relaxChecksums)
 	return err
 }
 
-// compatible turns off checksums that AWS supports but other S3 services may reject.
+// relaxChecksums turns off checksums that AWS supports but other S3 services may reject.
 // fetch checks the content itself.
-func compatible(o *s3.Options) {
+func relaxChecksums(o *s3.Options) {
 	o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 }

@@ -95,6 +95,7 @@ FishOps 的核心监控能力包括：
 - 通过 monitor 分组聚合监控项并配置分组级告警策略，引用可复用通知组派发告警
 - 通过 Connect API、MCP 工具和 Web 控制台服务器详情页使用本地 SSH 私钥连接服务器并执行远程命令（`SshService.Exec` / `ssh_exec`），并提供基于 Redis 的 MCP 异步长命令工具（`ssh_exec_start` / `ssh_job_get` / `ssh_job_cancel` / `ssh_job_list`）
 - 记录并查询 Connect API 和 MCP 操作的审计日志（`audit_logs` collection / `AuditLogService.ListAuditLogs` / Web 控制台「审计」页面）
+- 可选按 UTC 日期把探测结果与审计日志归档到 S3 或 S3 兼容存储，并在核对归档文件之后从 MongoDB 清理超过保留期的数据（见[功能说明](./features.md#s3-归档与数据清理)）
 - 接收 Grafana 告警生命周期事件（`firing` / `resolved` / `no_data` / `collection_error`），按生命周期幂等去重后落库，并通过 Admin Connect API 与 MCP 只读工具查询；无数据与采集错误严格隔离，绝不当作低流量
 - 按 Server 追踪 DDNS 主机的 IPv4/IPv6 观测地址集合与变更历史（只读；仅 DNS 观测，不代表云端实际地址，绝不触发换 IP；历史默认保留 365 天；MCP `get_server_ip` / `list_server_ip_history` / `refresh_server_ip`）
 - 导出和导入监控配置（站点设置、通知组、monitor 分组、server 与 monitor），用于备份、环境迁移和批量编辑（`DataService.ExportConfig` / `ImportConfig`，仅 Admin）

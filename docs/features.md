@@ -1513,9 +1513,12 @@ MongoDB 是 FishOps 监控业务配置和运行结果的主要存储。
 
 - 启动时和之后每小时检查一次。一个 UTC 日期结束 1 小时后，把当天的全部文档写成一个文件。
 - 首次启用时补齐全部历史数据。每类数据每次最多处理 31 天，避免一次读完全部历史。
-- 上传后读回核对，通过后在 `archive_parts` 记录。
+- 上传后读回，核对 SHA-256 与条数，通过后在 `archive_parts` 记录。单次上传或下载最长 5 分钟，超时按失败处理。
 - 设置了保留天数时，只删除**已归档、删除前再次核对通过、且超过保留期**的文档。今天和之前的 N 个完整日期始终保留。
 - S3 不可用时不删除任何数据，记录错误并在下一小时重试。文件丢失或损坏时，保留原数据并重新归档。
+- S3 拒绝返回某个文件时，保留当天的数据并计为一次失败，其他日期照常清理。
+- 更换 bucket 后，旧 bucket 里的文件不会迁移。还没有清理的日期会在到期时重新归档到新 bucket，期间每天会记录一次失败。
+- 当天归档之后才写入的文档，要等当天清理之后才会写进单独的文件；保留天数为 `0` 时只留在 MongoDB。
 - 归档在后台进行，不影响探测、API 和启动。首次启用时会在 `monitor_results` 上建立 `by_started_at` 索引，数据量大时可能需要几分钟。
 
 文件路径：
@@ -1558,6 +1561,8 @@ archive:
 
 S3 凭据只需要 `s3:PutObject` 与 `s3:GetObject`。建议同时授予 `s3:ListBucket`，否则部分服务对不存在的文件返回「无权限」，FishOps 会一直保留当天的数据并报错，而不是重新归档。
 
+文件在保留期结束前必须能直接下载。如果用生命周期规则把文件转入 Glacier 等冷存储，转换时间应晚于 `retention_days`，否则这些日期无法核对，也就不会清理。
+
 **审计日志包含通过 SSH 与 Kubernetes 执行过的命令**，其中可能有密钥，应当使用单独限制访问的 bucket。
 
 清理的影响：
@@ -1582,15 +1587,17 @@ MongoDB `archive_parts`（`uniq_id` 唯一索引）：
 | `collection` / `day` / `part` | 集合、UTC 日期，以及当天的第几个文件（通常只有 1） |
 | `bucket` / `key` | 文件位置 |
 | `rows` / `bytes` / `sha256` | 文档数、压缩后大小与摘要 |
-| `archived_at` / `purged_at` | 归档时间与从 MongoDB 删除的时间；没有 `purged_at` 表示原数据仍在 |
+| `archived_at` | 归档时间 |
+| `purge_started_at` / `purged_at` | 开始清理与清理结束的时间。没有 `purge_started_at` 表示原数据仍在 MongoDB；只有 `purge_started_at` 表示清理中断，下次继续 |
 
 不要手动修改或清空这个集合。
 
-指标：`neoline_archive_last_success_timestamp_seconds{collection}` 为最近一次成功运行的时间，`neoline_archive_failures_total{collection}` 为失败次数。归档停止时数据会继续增长，建议对前者超过一天没有更新设置告警。
+指标：`neoline_archive_last_success_timestamp_seconds{collection}` 为最近一次成功运行的时间，`neoline_archive_failures_total{collection}` 为失败次数。重启后前者先取最近一次归档的时间，从未归档过则为 `0`。归档停止时数据会继续增长，建议对前者超过一天没有更新设置告警，并让告警持续 1 小时再触发，避免首次启用时误报。
 
 从旧版归档升级：
 
 - 原有 `archive.client_key` 继续有效；`batch_size` 与 `flush_interval_seconds` 不再使用，可以删除。
+- 旧版只需要 `s3:PutObject`，现在还需要 `s3:GetObject`。升级前请先为凭据加上，否则每次归档都会失败。
 - `archive.prefix` 现在是公共前缀。如果之前设为 `monitor_results`，请删除，否则路径会重复。
 - 旧文件（`monitor_results/YYYY/MM/DD/HH/`）保持不变。MongoDB 中仍有的历史数据会按新格式重新归档，因此两种文件的内容会重叠，可以用 `id` 去重。
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,15 +13,14 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// TestArchiveRowsRoundTrip runs the archive queries against a real MongoDB: a day is
-// read whole and in order with fields this version does not know, its ids survive
-// extended JSON, and a delete touches nothing outside the day.
-func TestArchiveRowsRoundTrip(t *testing.T) {
+// newArchiveStore returns a store over a throwaway database, or skips the test when there
+// is no MongoDB to use.
+func newArchiveStore(t *testing.T) *MongoStore {
+	t.Helper()
 	uri := testMongoURI()
 	if uri == "" {
 		t.Skip("FISHOPS_TEST_MONGO_URI not set")
 	}
-	ctx := context.Background()
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(5 * time.Second))
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,15 @@ func TestArchiveRowsRoundTrip(t *testing.T) {
 		_ = db.Drop(context.Background())
 		_ = client.Disconnect(context.Background())
 	})
-	s := &MongoStore{client: client, database: db}
+	return &MongoStore{client: client, database: db}
+}
+
+// TestArchiveRowsRoundTrip runs the archive queries against a real MongoDB: a day is
+// read whole and in order with fields this version does not know, its ids survive
+// extended JSON, and a delete touches nothing outside the day.
+func TestArchiveRowsRoundTrip(t *testing.T) {
+	s := newArchiveStore(t)
+	ctx := t.Context()
 	for _, c := range []ArchiveCollection{ArchiveMonitorResults, ArchiveAuditLogs} {
 		// Every run ensures the indexes again.
 		for range 2 {
@@ -96,52 +104,83 @@ func TestArchiveRowsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestArchivePartRecords proves a part is recorded once, and that only an unpurged one
-// can be forgotten.
+// TestArchivePartRecords proves a part is recorded once, and that its record is only
+// forgotten or purged by a caller that knows its object, and never forgotten once its
+// purge has started.
 func TestArchivePartRecords(t *testing.T) {
-	uri := testMongoURI()
-	if uri == "" {
-		t.Skip("FISHOPS_TEST_MONGO_URI not set")
-	}
-	ctx := context.Background()
-	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(5 * time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := client.Database("neoline_archive_test_" + strings.ReplaceAll(uuid.NewString(), "-", ""))
-	t.Cleanup(func() {
-		_ = db.Drop(context.Background())
-		_ = client.Disconnect(context.Background())
-	})
-	s := &MongoStore{client: client, database: db}
+	s := newArchiveStore(t)
+	ctx := t.Context()
 	if err := s.EnsureArchiveIndexes(ctx, ArchiveAuditLogs); err != nil {
 		t.Fatal(err)
 	}
 
-	save := func(id, day, key string) bool {
+	part := func(day ArchiveDay, digest string) ArchivePart {
+		return ArchivePart{ID: "audit_logs/" + string(day) + "/1", Collection: "audit_logs", Day: day, Part: 1, SHA256: digest}
+	}
+	save := func(p ArchivePart) bool {
 		t.Helper()
-		saved, err := s.SaveArchivePart(ctx, ArchivePart{ID: id, Collection: "audit_logs", Day: day, Part: 1, Key: key})
+		saved, err := s.SaveArchivePart(ctx, p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return saved
 	}
-	if !save("audit_logs/2026-12-21/1", "2026-12-21", "b") || !save("audit_logs/2026-12-20/1", "2026-12-20", "a") {
+	start := func(p ArchivePart) bool {
+		t.Helper()
+		started, err := s.StartArchivePurge(ctx, p, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return started
+	}
+	days := func() []ArchiveDay {
+		t.Helper()
+		parts, err := s.ListArchiveParts(ctx, ArchiveAuditLogs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []ArchiveDay
+		for _, p := range parts {
+			out = append(out, p.Day)
+		}
+		return out
+	}
+
+	purging, idle := part("2026-12-20", "a"), part("2026-12-21", "b")
+	if !save(idle) || !save(purging) {
 		t.Error("a new part was not saved")
 	}
-	if save("audit_logs/2026-12-20/1", "2026-12-20", "from another replica") {
+	other := part("2026-12-20", "from another replica")
+	if save(other) {
 		t.Error("a second replica replaced a recorded part")
 	}
-	if err := s.MarkArchivePartPurged(ctx, "audit_logs/2026-12-20/1", time.Now()); err != nil {
-		t.Fatal(err)
+	if start(other) || start(part("2026-12-22", "c")) {
+		t.Error("a purge started for an object that is not recorded")
 	}
-	for _, id := range []string{"audit_logs/2026-12-20/1", "audit_logs/2026-12-21/1"} {
-		if err := s.ForgetArchivePart(ctx, id); err != nil {
+	if !start(purging) {
+		t.Error("a recorded part's purge did not start")
+	}
+
+	for _, p := range []ArchivePart{purging, part("2026-12-21", "stale")} {
+		if err := s.ForgetArchivePart(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if got := days(); !slices.Equal(got, []ArchiveDay{"2026-12-20", "2026-12-21"}) {
+		t.Errorf("days = %v, want both records kept, oldest first", got)
+	}
+	if err := s.ForgetArchivePart(ctx, idle); err != nil {
+		t.Fatal(err)
+	}
+	if got := days(); !slices.Equal(got, []ArchiveDay{"2026-12-20"}) {
+		t.Errorf("days = %v, want the unusable part forgotten", got)
+	}
+
+	if err := s.MarkArchivePartPurged(ctx, purging.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	parts, err := s.ListArchiveParts(ctx, ArchiveAuditLogs)
-	if err != nil || len(parts) != 1 || parts[0].Key != "a" || parts[0].PurgedAt == nil {
-		t.Errorf("parts = %+v, %v, want only the purged one, unchanged", parts, err)
+	if err != nil || len(parts) != 1 || parts[0].SHA256 != "a" || parts[0].PurgeStartedAt == nil || parts[0].PurgedAt == nil {
+		t.Errorf("parts = %+v, %v, want the first one purged", parts, err)
 	}
 }

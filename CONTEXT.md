@@ -102,8 +102,8 @@ MongoDB collection：`certificate_access_tokens`。
 要点：
 
 - 文件写入 S3 后不会被覆盖或删除。
-- `purged_at` 为空表示原始文档仍在 MongoDB；删除前会重新下载文件核对。
-- 一天通常只有一个 part；归档之后才写入的文档会进入下一个 part。
+- 删除前会重新下载文件核对，并先写入 `purge_started_at`；写入之后这条记录不会再作废。`purged_at` 表示清理已结束。
+- 一天通常只有一个 part；归档之后才写入的文档，要等当天清理过之后才会进入下一个 part。保留天数为 0 时不清理，这些文档只留在 MongoDB。
 - 决策见 [ADR-0014](./docs/adr/0014-archive-before-purge.md)。
 
 ## ManagedCertificate

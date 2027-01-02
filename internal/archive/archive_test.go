@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"sort"
 	"strings"
 	"testing"
@@ -14,7 +15,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/orvice/FishOps/internal/metric"
 	"github.com/orvice/FishOps/internal/store"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -31,6 +36,8 @@ type fakeStore struct {
 	parts []store.ArchivePart
 	// streamed, when set, runs once after a day has been read.
 	streamed func()
+	// deleteErr, when set, stops a delete half way.
+	deleteErr error
 }
 
 func (f *fakeStore) EnsureArchiveIndexes(context.Context, store.ArchiveCollection) error { return nil }
@@ -72,12 +79,15 @@ func (f *fakeStore) StreamArchiveRows(_ context.Context, _ store.ArchiveCollecti
 }
 
 func (f *fakeStore) DeleteArchivedRows(_ context.Context, _ store.ArchiveCollection, from, to time.Time, ids []any) error {
+	if f.deleteErr != nil {
+		ids = ids[:len(ids)/2]
+	}
 	for _, id := range ids {
 		if r, ok := f.rows[id.(bson.ObjectID)]; ok && !r.At.Before(from) && r.At.Before(to) {
 			delete(f.rows, r.ID)
 		}
 	}
-	return nil
+	return f.deleteErr
 }
 
 func (f *fakeStore) ListArchiveParts(context.Context, store.ArchiveCollection) ([]store.ArchivePart, error) {
@@ -96,6 +106,16 @@ func (f *fakeStore) SaveArchivePart(_ context.Context, part store.ArchivePart) (
 	return true, nil
 }
 
+func (f *fakeStore) StartArchivePurge(_ context.Context, part store.ArchivePart, at time.Time) (bool, error) {
+	for i, p := range f.parts {
+		if p.ID == part.ID && p.SHA256 == part.SHA256 {
+			f.parts[i].PurgeStartedAt = &at
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeStore) MarkArchivePartPurged(_ context.Context, id string, at time.Time) error {
 	for i := range f.parts {
 		if f.parts[i].ID == id {
@@ -105,9 +125,9 @@ func (f *fakeStore) MarkArchivePartPurged(_ context.Context, id string, at time.
 	return nil
 }
 
-func (f *fakeStore) ForgetArchivePart(_ context.Context, id string) error {
+func (f *fakeStore) ForgetArchivePart(_ context.Context, part store.ArchivePart) error {
 	for i, p := range f.parts {
-		if p.ID == id && p.PurgedAt == nil {
+		if p.ID == part.ID && p.SHA256 == part.SHA256 && p.PurgeStartedAt == nil {
 			f.parts = append(f.parts[:i], f.parts[i+1:]...)
 			return nil
 		}
@@ -120,6 +140,9 @@ type fakeObjects struct {
 	objects map[string][]byte
 	// putErr and getErr fail every call.
 	putErr, getErr error
+	// refused holds the keys S3 denies access to, and gets counts the downloads tried.
+	refused map[string]bool
+	gets    int
 	// mangle, when set, changes what is stored.
 	mangle func([]byte) []byte
 }
@@ -137,8 +160,15 @@ func (f *fakeObjects) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...f
 }
 
 func (f *fakeObjects) GetObject(_ context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	f.gets++
 	if f.getErr != nil {
 		return nil, f.getErr
+	}
+	if f.refused[*in.Key] {
+		return nil, &smithyhttp.ResponseError{
+			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusForbidden}},
+			Err:      &smithy.GenericAPIError{Code: "AccessDenied"},
+		}
 	}
 	body, ok := f.objects[*in.Bucket+"/"+*in.Key]
 	if !ok {
@@ -383,6 +413,154 @@ func TestTemporaryReadFailureKeepsTheRecord(t *testing.T) {
 	f.run(7)
 	if len(f.store.parts) != 1 || len(f.store.rows) != 3 {
 		t.Errorf("parts = %+v, %d rows, want the record and every row kept", f.store.parts, len(f.store.rows))
+	}
+}
+
+// TestRowCountIsChecked covers an object that is intact but does not hold the number of
+// rows its record claims.
+func TestRowCountIsChecked(t *testing.T) {
+	f := newFixture(t)
+	f.add(10, 3)
+	f.run(0)
+	f.store.parts[0].Rows = 4
+	f.run(7)
+	if len(f.store.rows) != 3 || len(f.store.parts) != 0 {
+		t.Errorf("%d rows left and parts = %+v, want every row kept and the record dropped", len(f.store.rows), f.store.parts)
+	}
+}
+
+// TestInterruptedPurge stops a purge half way. The record must survive whatever happens to
+// the object, because it says where the deleted rows are.
+func TestInterruptedPurge(t *testing.T) {
+	interrupted := func(t *testing.T) (*fixture, map[bson.ObjectID]row) {
+		f := newFixture(t)
+		f.add(10, 4)
+		all := f.snapshot()
+		f.store.deleteErr = errors.New("process stopped")
+		f.run(7)
+		f.store.deleteErr = nil
+		if len(f.store.rows) != 2 || len(f.store.parts) != 1 || f.store.parts[0].PurgedAt != nil {
+			t.Fatalf("%d rows left, parts = %+v, want half of the rows and an open part", len(f.store.rows), f.store.parts)
+		}
+		return f, all
+	}
+
+	t.Run("is resumed", func(t *testing.T) {
+		f, all := interrupted(t)
+		f.run(7)
+		if len(f.store.rows) != 0 || len(f.store.parts) != 1 || f.store.parts[0].PurgedAt == nil {
+			t.Errorf("%d rows left, parts = %+v, want the same part purged", len(f.store.rows), f.store.parts)
+		}
+		f.checkNothingLost(all)
+	})
+
+	t.Run("bucket replaced", func(t *testing.T) {
+		f, _ := interrupted(t)
+		a := f.archiver(7)
+		a.sources[0].Bucket = "new"
+		a.runSource(t.Context(), a.sources[0])
+		if len(f.store.rows) != 2 {
+			t.Fatalf("%d rows left, want the 2 that are only archived in the old bucket kept", len(f.store.rows))
+		}
+		a.runSource(t.Context(), a.sources[0])
+		parts := f.store.parts
+		if len(f.store.rows) != 0 || len(parts) != 2 ||
+			parts[0].Bucket != "logs" || parts[0].Rows != 4 || parts[1].Bucket != "new" || parts[1].Rows != 2 || parts[1].Part != 2 {
+			t.Errorf("%d rows left, parts = %+v, want the old record kept and the other 2 rows in part 2", len(f.store.rows), parts)
+		}
+	})
+}
+
+// TestStaleReplicaLeavesANewerPartAlone has a replica act on a part that another one has
+// since archived again under the same id.
+func TestStaleReplicaLeavesANewerPartAlone(t *testing.T) {
+	f := newFixture(t)
+	f.add(10, 3)
+	f.run(0)
+	stale := f.store.parts[0]
+	stored := f.objects.objects["logs/"+stale.Key]
+	clear(f.objects.objects)
+	f.add(10, 1)
+	f.run(7)
+	f.run(0)
+	if len(f.store.parts) != 1 || f.store.parts[0].Rows != 4 {
+		t.Fatalf("parts = %+v, want the day archived again", f.store.parts)
+	}
+
+	a := f.archiver(7)
+	if err := a.abandon(t.Context(), stale, errUnusable); err != nil || len(f.store.parts) != 1 {
+		t.Errorf("parts = %+v, %v, want the newer record kept", f.store.parts, err)
+	}
+	f.objects.objects["logs/"+stale.Key] = stored
+	if err := a.purgePart(t.Context(), a.sources[0], stale); err != nil || len(f.store.rows) != 4 {
+		t.Errorf("%d rows left, %v, want none deleted for a part that has been replaced", len(f.store.rows), err)
+	}
+}
+
+// TestUnreadableObjectDoesNotHoldUpOtherDays covers objects S3 will not return, such as
+// ones moved to cold storage, even when there are more of them than one run purges.
+func TestUnreadableObjectDoesNotHoldUpOtherDays(t *testing.T) {
+	f := newFixture(t)
+	for daysAgo := 10; daysAgo < 10+maxDaysPerRun+3; daysAgo++ {
+		f.add(daysAgo, 1)
+	}
+	all := f.snapshot()
+	f.run(0)
+	f.run(0)
+	f.objects.refused = map[string]bool{}
+	for _, part := range f.store.parts[:maxDaysPerRun] {
+		f.objects.refused[part.Key] = true
+	}
+	failures := testutil.ToFloat64(metric.ArchiveFailures.WithLabelValues("monitor_results"))
+	f.run(7)
+	if len(f.store.rows) != maxDaysPerRun || len(f.store.parts) != maxDaysPerRun+3 {
+		t.Errorf("%d rows and %d parts left, want only the 3 readable days purged and every record kept", len(f.store.rows), len(f.store.parts))
+	}
+	if got := testutil.ToFloat64(metric.ArchiveFailures.WithLabelValues("monitor_results")); got != failures+1 {
+		t.Errorf("failures went from %v to %v, want one more", failures, got)
+	}
+	f.objects.refused = nil
+	f.run(7)
+	if len(f.store.rows) != 0 {
+		t.Errorf("%d rows left once the objects were readable again", len(f.store.rows))
+	}
+	f.checkNothingLost(all)
+}
+
+// TestOutageEndsThePurge proves an unreachable S3 is not tried again for every day.
+func TestOutageEndsThePurge(t *testing.T) {
+	f := newFixture(t)
+	for daysAgo := 10; daysAgo < 15; daysAgo++ {
+		f.add(daysAgo, 1)
+	}
+	f.run(0)
+	f.objects.gets, f.objects.getErr = 0, errors.New("connection refused")
+	f.run(7)
+	if f.objects.gets != 1 || len(f.store.rows) != 5 {
+		t.Errorf("%d downloads tried and %d rows left, want 1 and all 5", f.objects.gets, len(f.store.rows))
+	}
+}
+
+// TestLastSuccessSurvivesARestart proves there is a value to alert on when S3 is down from
+// the moment the process starts.
+func TestLastSuccessSurvivesARestart(t *testing.T) {
+	gauge := metric.ArchiveLastSuccess.WithLabelValues("monitor_results")
+	f := newFixture(t)
+	a := f.archiver(0)
+	gauge.Set(1)
+	a.restoreMetrics(t.Context(), a.sources[0])
+	if got := testutil.ToFloat64(gauge); got != 0 {
+		t.Errorf("last success = %v before anything was archived, want 0", got)
+	}
+
+	f.add(1, 1)
+	f.run(0)
+	gauge.Set(0)
+	f.objects.putErr, f.objects.getErr = errors.New("down"), errors.New("down")
+	f.now = f.now.Add(48 * time.Hour)
+	a.restoreMetrics(t.Context(), a.sources[0])
+	if got := testutil.ToFloat64(gauge); got != float64(today.Unix()) {
+		t.Errorf("last success = %v after a restart, want when the last day was archived, %d", got, today.Unix())
 	}
 }
 

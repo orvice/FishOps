@@ -73,7 +73,8 @@ var (
 	)
 
 	// ArchiveLastSuccess is when a collection was last archived and purged without an
-	// error. A run with nothing to do counts.
+	// error. A run with nothing to do counts. Until the first one after a start, it is
+	// when the last day was archived, or 0.
 	ArchiveLastSuccess = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "neoline_archive_last_success_timestamp_seconds",

@@ -25,23 +25,41 @@ var (
 // Name returns the MongoDB collection name.
 func (c ArchiveCollection) Name() string { return c.name }
 
+const archiveDayLayout = "2006-01-02"
+
+// ArchiveDay is a UTC date written as YYYY-MM-DD, so days compare in date order.
+type ArchiveDay string
+
+// ArchiveDayOf returns the day t falls on.
+func ArchiveDayOf(t time.Time) ArchiveDay {
+	return ArchiveDay(t.UTC().Format(archiveDayLayout))
+}
+
+// Start returns the first instant of the day.
+func (d ArchiveDay) Start() (time.Time, error) {
+	return time.Parse(archiveDayLayout, string(d))
+}
+
 // ArchivePart records one archived object. A day normally has one; rows that turn up
 // after a day was purged go into another.
 type ArchivePart struct {
 	// ID is "<collection>/<day>/<part>", which makes it unique per part.
-	ID         string `bson:"id"`
-	Collection string `bson:"collection"`
-	// Day is a UTC date, YYYY-MM-DD.
-	Day    string `bson:"day"`
-	Part   int    `bson:"part"`
-	Bucket string `bson:"bucket"`
-	Key    string `bson:"key"`
-	Rows   int64  `bson:"rows"`
-	Bytes  int64  `bson:"bytes"`
+	ID         string     `bson:"id"`
+	Collection string     `bson:"collection"`
+	Day        ArchiveDay `bson:"day"`
+	Part       int        `bson:"part"`
+	Bucket     string     `bson:"bucket"`
+	Key        string     `bson:"key"`
+	Rows       int64      `bson:"rows"`
+	Bytes      int64      `bson:"bytes"`
 	// SHA256 is the hex digest of the object as stored, compressed.
 	SHA256     string    `bson:"sha256"`
 	ArchivedAt time.Time `bson:"archived_at"`
-	// PurgedAt is set once the part's rows have been deleted from MongoDB.
+	// PurgeStartedAt is set before the first of the part's rows is deleted. From then
+	// on the object may hold the only copy of a row, so the record is never dropped.
+	PurgeStartedAt *time.Time `bson:"purge_started_at,omitempty"`
+	// PurgedAt is set once nothing more will be deleted for this part. Rows still in
+	// MongoDB after that go into the next one.
 	PurgedAt *time.Time `bson:"purged_at,omitempty"`
 }
 
@@ -139,16 +157,29 @@ func (s *MongoStore) SaveArchivePart(ctx context.Context, part ArchivePart) (boo
 	return err == nil, err
 }
 
-// MarkArchivePartPurged records that a part's rows are gone from MongoDB.
+// StartArchivePurge records that a part's rows are about to be deleted. It reports
+// false when the record is gone or now describes another object, in which case nothing
+// may be deleted.
+func (s *MongoStore) StartArchivePurge(ctx context.Context, part ArchivePart, at time.Time) (bool, error) {
+	result, err := s.archiveParts().UpdateOne(ctx,
+		bson.M{"id": part.ID, "sha256": part.SHA256}, bson.M{"$set": bson.M{"purge_started_at": at.UTC()}})
+	if err != nil {
+		return false, err
+	}
+	return result.MatchedCount == 1, nil
+}
+
+// MarkArchivePartPurged records that a part's purge is over.
 func (s *MongoStore) MarkArchivePartPurged(ctx context.Context, id string, at time.Time) error {
 	_, err := s.archiveParts().UpdateOne(ctx, bson.M{"id": id}, bson.M{"$set": bson.M{"purged_at": at.UTC()}})
 	return err
 }
 
 // ForgetArchivePart drops the record of a part whose object turned out to be unusable,
-// so that its day is archived again. A purged part is never dropped: its rows exist
-// nowhere else.
-func (s *MongoStore) ForgetArchivePart(ctx context.Context, id string) error {
-	_, err := s.archiveParts().DeleteOne(ctx, bson.M{"id": id, "purged_at": nil})
+// so that its day is archived again. It does nothing when the part's purge has started,
+// because its rows may exist nowhere else, or when another replica has already archived
+// the day again under the same id.
+func (s *MongoStore) ForgetArchivePart(ctx context.Context, part ArchivePart) error {
+	_, err := s.archiveParts().DeleteOne(ctx, bson.M{"id": part.ID, "sha256": part.SHA256, "purge_started_at": nil})
 	return err
 }
