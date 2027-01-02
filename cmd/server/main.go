@@ -40,13 +40,13 @@ import (
 )
 
 type runtimeConfig struct {
-	Mongo      mongoConfig      `yaml:"mongo"`
-	Redis      redisConfig      `yaml:"redis"`
-	Archive    archiveConfig    `yaml:"archive"`
-	SSH        sshConfig        `yaml:"ssh"`
-	CloudSigma cloudSigmaConfig `yaml:"cloudsigma"`
-	IPHistory  ipHistoryConfig  `yaml:"ip_history"`
-	IPRotation ipRotationConfig `yaml:"ip_rotation"`
+	Mongo      mongoConfig             `yaml:"mongo"`
+	Redis      redisConfig             `yaml:"redis"`
+	Archive    bootstrap.ArchiveConfig `yaml:"archive"`
+	SSH        sshConfig               `yaml:"ssh"`
+	CloudSigma cloudSigmaConfig        `yaml:"cloudsigma"`
+	IPHistory  ipHistoryConfig         `yaml:"ip_history"`
+	IPRotation ipRotationConfig        `yaml:"ip_rotation"`
 	// IPRotationPolicy is the automation kill switch and consumer cadence. It is
 	// a separate section from ip_rotation so an operator can stop automation
 	// without disabling manual rotations, which is the usual emergency response.
@@ -192,18 +192,6 @@ type redisConfig struct {
 	SessionClientKey string `yaml:"session_client_key"`
 }
 
-type archiveConfig struct {
-	// ClientKey selects the Butterfly S3 client configured at store.s3.<key>.
-	// Empty disables check-result archiving.
-	ClientKey string `yaml:"client_key"`
-	// Prefix is the object-key prefix for archived NDJSON batches.
-	Prefix string `yaml:"prefix"`
-	// BatchSize is the max number of results per uploaded object.
-	BatchSize int `yaml:"batch_size"`
-	// FlushIntervalSeconds is the upper bound between flushes.
-	FlushIntervalSeconds int `yaml:"flush_interval_seconds"`
-}
-
 func (c *runtimeConfig) Print() {}
 
 func main() {
@@ -238,7 +226,8 @@ func main() {
 	// serves k8s_viewer and k8s_operator, while this one is admin-only.
 	var k8sClusterManager *k8s.ClusterManager
 	var k8sJobTemplates *k8s.JobTemplateManager
-	var archiver archive.Archiver = archive.Noop{}
+	// archiver is nil when no archive is configured.
+	var archiver *archive.Archiver
 	var webhookHandler *grafanawebhook.Handler
 	// webhookSinkSlot is the receiver's EventSink. It starts as a no-op and is
 	// filled with the automation consumer's wakeup sink once the consumer exists.
@@ -259,7 +248,6 @@ func main() {
 	// grafanaAlertQuery because EventQuery (the admin read surface) does not
 	// expose episodes.
 	var grafanaAlertReader automation.AlertReader
-	archiveEnabled := false
 	appCfg := &runtimeConfig{}
 
 	schedCtx, cancelSched := context.WithCancel(context.Background())
@@ -405,12 +393,9 @@ func main() {
 					return fmt.Errorf("bootstrap admin user: %w", err)
 				}
 
-				archiver, archiveEnabled, err = newArchiver(appCfg.Archive)
+				archiver, err = bootstrap.InitArchive(appCfg.Archive, mongoStore, s3Objects, slog.Default())
 				if err != nil {
 					return fmt.Errorf("init archive: %w", err)
-				}
-				if archiveEnabled {
-					log.Println("S3 check-result archiving enabled")
 				}
 
 				sshRunner, err = nlssh.New(nlssh.Config{
@@ -628,11 +613,13 @@ func main() {
 				// configured, and never touches the monitor scheduler.
 				ipHistoryRuntime.StartBackground(ipHistoryCtx)
 				go func() {
-					archiver.Run(schedCtx)
-					close(archiveDone)
+					defer close(archiveDone)
+					if archiver != nil {
+						archiver.Run(schedCtx)
+					}
 				}()
 				alerter := alert.New(mongoStore, slog.Default().With("component", "alert"))
-				sched := scheduler.New(mongoStore, archiver).WithAlerter(alerter)
+				sched := scheduler.New(mongoStore).WithAlerter(alerter)
 				go func() {
 					sched.Start(schedCtx)
 					close(schedDone)
@@ -734,12 +721,12 @@ func main() {
 				case <-time.After(90 * time.Second):
 					log.Println("cloudsigma change shutdown timed out")
 				}
-				// Wait for the archiver to drain and flush any buffered
-				// results before the process exits.
+				// The archiver holds nothing in memory that would be lost, but it
+				// must stop using MongoDB before the client closes.
 				select {
 				case <-archiveDone:
-				case <-time.After(35 * time.Second):
-					log.Println("archive flush timed out on shutdown")
+				case <-time.After(10 * time.Second):
+					log.Println("archive shutdown timed out")
 				}
 				if mongoStore != nil {
 					shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -769,25 +756,14 @@ func ipRotationPolicyStore(st store.Store) store.IPRotationPolicyStore {
 	return policies
 }
 
-// newArchiver wires the S3 archiver against a Butterfly-managed S3 client.
-// When ArchiveConfig.ClientKey is empty or the client/bucket are missing from
-// Butterfly configuration, archiving is disabled and a Noop archiver is
-// returned.
-func newArchiver(cfg archiveConfig) (archive.Archiver, bool, error) {
-	if cfg.ClientKey == "" {
-		return archive.Noop{}, false, nil
+// s3Objects resolves a store.s3 key. A missing client must come back as a nil
+// interface.
+func s3Objects(key string) (archive.Objects, string) {
+	client := bfs3.GetClient(key)
+	if client == nil {
+		return nil, ""
 	}
-	client := bfs3.GetClient(cfg.ClientKey)
-	bucket := bfs3.GetBucket(cfg.ClientKey)
-	if client == nil || bucket == "" {
-		return nil, false, fmt.Errorf("archive.client_key %q is not configured; set store.s3.%s.bucket in Butterfly configuration", cfg.ClientKey, cfg.ClientKey)
-	}
-	return archive.New(client, archive.Config{
-		Bucket:        bucket,
-		Prefix:        cfg.Prefix,
-		BatchSize:     cfg.BatchSize,
-		FlushInterval: time.Duration(cfg.FlushIntervalSeconds) * time.Second,
-	}, slog.Default())
+	return client, bfs3.GetBucket(key)
 }
 
 // newCloudSigmaRegistry loads the controlled local instance bindings. An empty

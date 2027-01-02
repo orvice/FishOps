@@ -45,7 +45,7 @@
 - 凭据字段全部标记 `json:"-"`：唯一能让凭据离开进程的路径是显式读取该字段的代码，而不是结构体 dump、JSON 编码或由该值拼出的日志行。
 - 读接口**只返回布尔派生值**：`credential_configured` 与 `ca_configured`。集群详情、列表、状态响应中不存在任何可承载 kubeconfig、token 或 client key 的字段 —— 这是类型层的保证，不是「记得脱敏」的约定。
 - **MongoDB 与备份视为高敏感存储**：与 0001 相同的运维假设。数据库读取权限即集群控制权限，因此数据库与备份的访问路径必须与对象存储归档区分权限。
-- **S3 archiver 仍只归档 `monitor_results`**，绝不接收集群凭据。
+- **S3 归档只包含 `monitor_results` 与 `audit_logs`**（后者见 [ADR-0014](./0014-archive-before-purge.md)），绝不接收集群凭据。
 - **`DataService` 配置导出/导入明确不含集群连接**：`configio.Export` 不读取 `kubernetes_clusters`，导入端对含 `kubernetes_clusters` / `kubernetes` 顶层键的文档按 `DisallowUnknownFields` 拒绝（静默忽略会让操作者以为集群跟着配置迁移了）。
 - **不引入 envelope encryption**：若未来引入，需迁移现有字段并更新读取路径，届时另开 ADR。
 

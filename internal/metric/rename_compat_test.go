@@ -47,6 +47,8 @@ func TestRegisteredNamesAreStable(t *testing.T) {
 		"neoline_server_cert_list_total",
 		"neoline_server_cert_bundle_download_total",
 		"neoline_managed_cert_validity",
+		"neoline_archive_last_success_timestamp_seconds",
+		"neoline_archive_failures_total",
 		"neoline_cert_operation_total",
 		"neoline_cert_renew_failures_total",
 		"neoline_monitor_info",
@@ -73,7 +75,7 @@ func describedNames(t *testing.T) []string {
 		ProbesTotal, ProbeDuration, ProbeErrorsTotal, StatusChangesTotal,
 		MonitorStatus, CertificateDaysRemaining, EnabledMonitors, ReconcileTotal,
 		ServerCertListTotal, ServerCertBundleDownloadTotal, ManagedCertValidity,
-		CertOperationTotal, CertRenewFailuresTotal,
+		CertOperationTotal, CertRenewFailuresTotal, ArchiveLastSuccess, ArchiveFailures,
 	}
 	var names []string
 	for _, c := range collectors {

@@ -14,7 +14,7 @@ type operationHistoryIndexer interface {
 }
 
 // EnsureOperationHistoryIndexes builds the operation history indexes in the
-// background. audit_logs has no retention limit, so building its index can take
+// background. audit_logs can be large, so building its index can take
 // longer than startup may. The indexes only make reads faster, so a failure is
 // logged and retried on the next start instead of keeping the service down.
 //

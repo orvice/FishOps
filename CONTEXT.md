@@ -93,7 +93,18 @@ MongoDB collection：`certificate_access_tokens`。
 
 - 保存在 MongoDB `object_storage_buckets` collection；Secret 明文存储，读取接口只返回 `secret_access_key_configured`。
 - `root_prefix` 是读取边界：前缀之外的对象在访问 Wasabi 之前就被拒绝。
-- 与 **S3 历史归档** 无关：归档使用 Butterfly 的 `store.s3` 配置写入 `monitor_results`，不读取这里的配置。
+- 与 **ArchivePart** 无关：归档使用 Butterfly 的 `store.s3` 配置，不读取这里的配置。可以把归档 bucket 也加进来，用于浏览归档文件。
+
+## ArchivePart
+
+**ArchivePart** 是一个集合某个 UTC 日期的归档文件记录，保存在 MongoDB `archive_parts`。只有 `monitor_results` 与 `audit_logs` 会被归档。
+
+要点：
+
+- 文件写入 S3 后不会被覆盖或删除。
+- 删除前会重新下载文件核对，并先写入 `purge_started_at`；写入之后这条记录不会再作废。`purged_at` 表示清理已结束。
+- 一天通常只有一个 part；归档之后才写入的文档，要等当天清理过之后才会进入下一个 part。保留天数为 0 时不清理，这些文档只留在 MongoDB。
+- 决策见 [ADR-0014](./docs/adr/0014-archive-before-purge.md)。
 
 ## ManagedCertificate
 
@@ -418,3 +429,4 @@ MongoDB collection：`managed_certificates`（active/previous **不** 拆为独�
 - [ADR-0011：CloudSigma 换 IP 逐步落库，恢复开机优先于变更](./docs/adr/0011-cloudsigma-change-step-by-step.md)
 - [ADR-0012：容器内执行命令使用独立的 exec 权限](./docs/adr/0012-kubernetes-pod-exec.md)
 - [ADR-0013：受控 Job 使用逐个授予的模板，并以确定的名称保证幂等](./docs/adr/0013-kubernetes-job-templates.md)
+- [ADR-0014：按天归档到 S3，核对之后才清理](./docs/adr/0014-archive-before-purge.md)

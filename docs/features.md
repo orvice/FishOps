@@ -1503,28 +1503,31 @@ MongoDB 是 FishOps 监控业务配置和运行结果的主要存储。
 - API 查询当前状态时应读取 MongoDB 中的最新状态字段或最近结果。
 - 探测完成后应将结果、状态变化和证书信息写回 MongoDB。
 
-## S3 历史归档
+## S3 归档与数据清理
 
 **状态：** 已实现（可选）
 
-除了写入 MongoDB，探测结果还可以**额外**归档到 S3 或任意 S3 兼容对象存储（如 MinIO），用于长期历史记录。MongoDB 仍是唯一权威来源，S3 归档是尽力而为的旁路副本。
+`monitor_results`（探测结果）与 `audit_logs`（审计日志）可以按天归档到 S3 或任意 S3 兼容存储，并在超过保留期后从 MongoDB 删除。设计取舍见 [ADR-0014](./adr/0014-archive-before-purge.md)。
 
 运行行为：
 
-- 仅当 `archive.client_key` 指向 Butterfly 配置中的 `store.s3.<key>` 时启用；未配置时为 no-op。
-- 调度器在结果成功写入 MongoDB 后，再把该结果交给归档器，**不会**因为 S3 慢或不可用而阻塞、失败主写入路径。
-- 结果在内存中缓冲并按批刷写为 NDJSON（每行一条结果）对象，避免每次探测都产生一个小对象。
-- 刷写触发：攒够 `archive.batch_size` 条，或经过 `archive.flush_interval_seconds` 秒，二者先到先刷；进程退出时排空缓冲并执行最后一次刷写。
-- 内存缓冲有上限（10000 条）。当 S3 持续不可用导致缓冲写满时，丢弃最旧的结果并记录告警，保证内存不会无限增长。
-- 刷写失败时保留该批数据，由下一次定时刷写重试（编码失败等永久性错误除外）；重试期间暂停按条数触发的刷写，避免 S3 故障时每条结果都触发一次上传尝试。退出时的最后一次刷写只尝试一次，失败则放弃，保证进程关停不被不可用的后端阻塞。
+- 启动时和之后每小时检查一次。一个 UTC 日期结束 1 小时后，把当天的全部文档写成一个文件。
+- 首次启用时补齐全部历史数据。每类数据每次最多处理 31 天，避免一次读完全部历史。
+- 上传后读回，核对 SHA-256 与条数，通过后在 `archive_parts` 记录。单次上传或下载最长 5 分钟，超时按失败处理。
+- 设置了保留天数时，只删除**已归档、删除前再次核对通过、且超过保留期**的文档。今天和之前的 N 个完整日期始终保留。
+- S3 不可用时不删除任何数据，记录错误并在下一小时重试。文件丢失或损坏时，保留原数据并重新归档。
+- S3 拒绝返回某个文件时，保留当天的数据并计为一次失败，其他日期照常清理。
+- 更换 bucket 后，旧 bucket 里的文件不会迁移。还没有清理的日期会在到期时重新归档到新 bucket，期间每天会记录一次失败。
+- 当天归档之后才写入的文档，要等当天清理之后才会写进单独的文件；保留天数为 `0` 时只留在 MongoDB。
+- 归档在后台进行，不影响探测、API 和启动。首次启用时会在 `monitor_results` 上建立 `by_started_at` 索引，数据量大时可能需要几分钟。
 
-对象布局（按 UTC 时间分区）：
+文件路径：
 
 ```text
-<prefix>/YYYY/MM/DD/HH/<unix_millis>-<count>-<rand>.jsonl
+<prefix>/<collection>/YYYY/MM/YYYY-MM-DD-<内容摘要>.jsonl.gz
 ```
 
-配置示例（Butterfly 配置文件）：
+配置示例：
 
 ```yaml
 store:
@@ -1536,22 +1539,67 @@ store:
       access_key_id: "AKIAIOSFODNN7EXAMPLE"
       secret_access_key: "wJalrXUtnFEMI/K7MDENG"
       use_ssl: true
-      use_path_style: false
+      use_path_style: false   # MinIO 等兼容存储设为 true
+    archive_audit:
+      # 同上，使用权限更严格的 bucket
 
 archive:
-  client_key: "archive"
-  prefix: "monitor_results"
-  batch_size: 100
-  flush_interval_seconds: 60
+  monitor_results:
+    client_key: "archive"
+    retention_days: 30
+  audit_logs:
+    client_key: "archive_audit"
+    retention_days: 180
 ```
 
-配置项说明：
+| 配置项 | 说明 |
+| --- | --- |
+| `archive.<collection>.client_key` | 使用哪个 `store.s3.<key>`；为空时不归档这类数据 |
+| `archive.<collection>.retention_days` | 在 MongoDB 中保留的天数。默认 `0`，只归档不删除；否则至少为 `7`。没有配置 `client_key` 时不能设置 |
+| `archive.prefix` | 所有文件的公共路径前缀，默认为空 |
+| `archive.client_key` | 旧写法，等同于 `archive.monitor_results.client_key`，不会启用审计日志 |
 
-- `store.s3.<key>`：Butterfly 的 S3 客户端配置，详见 [Butterfly S3 文档](https://butterfly.orz.ee/stores/s3.html)。支持 AWS S3 和任意 S3 兼容存储（MinIO 等，需 `use_path_style: true`）。
-- `archive.client_key`：选择上面 `store.s3.<key>` 中的客户端；为空时不启用归档。
-- `archive.prefix`：对象 key 前缀，默认 `monitor_results`。
-- `archive.batch_size`：单批最大结果数，默认 `100`。
-- `archive.flush_interval_seconds`：刷写间隔秒数，默认 `60`。
+S3 凭据只需要 `s3:PutObject` 与 `s3:GetObject`。建议同时授予 `s3:ListBucket`，否则部分服务对不存在的文件返回「无权限」，FishOps 会一直保留当天的数据并报错，而不是重新归档。
+
+文件在保留期结束前必须能直接下载。如果用生命周期规则把文件转入 Glacier 等冷存储，转换时间应晚于 `retention_days`，否则这些日期无法核对，也就不会清理。
+
+**审计日志包含通过 SSH 与 Kubernetes 执行过的命令**，其中可能有密钥，应当使用单独限制访问的 bucket。
+
+清理的影响：
+
+- 可用率与心跳图只使用最近 24 小时的数据，不受影响。
+- 探测结果列表、审计日志页，以及 Server 操作历史中的 SSH 记录，只能查到保留期内的数据。
+- MongoDB 不会立即释放磁盘，空出的空间由后续写入复用。
+
+查看与恢复：文件是 gzip 压缩的 MongoDB 扩展 JSON，每行一个文档，可以在控制台的对象存储页面浏览和下载。需要时导入到单独的集合：
+
+```bash
+gunzip -c 2026-12-30-*.jsonl.gz | mongoimport -d neo_line -c monitor_results_restored
+```
+
+不要直接导回原集合：超过保留期的文档会在下一轮被再次归档并删除。
+
+MongoDB `archive_parts`（`uniq_id` 唯一索引）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | `<collection>/<day>/<part>` |
+| `collection` / `day` / `part` | 集合、UTC 日期，以及当天的第几个文件（通常只有 1） |
+| `bucket` / `key` | 文件位置 |
+| `rows` / `bytes` / `sha256` | 文档数、压缩后大小与摘要 |
+| `archived_at` | 归档时间 |
+| `purge_started_at` / `purged_at` | 开始清理与清理结束的时间。没有 `purge_started_at` 表示原数据仍在 MongoDB；只有 `purge_started_at` 表示清理中断，下次继续 |
+
+不要手动修改或清空这个集合。
+
+指标：`neoline_archive_last_success_timestamp_seconds{collection}` 为最近一次成功运行的时间，`neoline_archive_failures_total{collection}` 为失败次数。重启后前者先取最近一次归档的时间，从未归档过则为 `0`。归档停止时数据会继续增长，建议对前者超过一天没有更新设置告警，并让告警持续 1 小时再触发，避免首次启用时误报。
+
+从旧版归档升级：
+
+- 原有 `archive.client_key` 继续有效；`batch_size` 与 `flush_interval_seconds` 不再使用，可以删除。
+- 旧版只需要 `s3:PutObject`，现在还需要 `s3:GetObject`。升级前请先为凭据加上，否则每次归档都会失败。
+- `archive.prefix` 现在是公共前缀。如果之前设为 `monitor_results`，请删除，否则路径会重复。
+- 旧文件（`monitor_results/YYYY/MM/DD/HH/`）保持不变。MongoDB 中仍有的历史数据会按新格式重新归档，因此两种文件的内容会重叠，可以用 `id` 去重。
 
 ## Web Dashboard
 

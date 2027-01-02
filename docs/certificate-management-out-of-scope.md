@@ -19,7 +19,7 @@
 ## Secret 存储与归档
 
 - KMS、Vault、envelope encryption、MongoDB 字段级加密或加密私钥 PEM（首版见 [ADR-0001](./adr/0001-plaintext-secrets-in-mongodb.md)）。
-- 将证书、私钥、ACME account key、EAB 或 DNS secret **归档到 S3**（S3 仅 `monitor_results`）。
+- 将证书、私钥、ACME account key、EAB 或 DNS secret **归档到 S3**（S3 仅 `monitor_results` 与 `audit_logs`）。
 
 ## Server 侧自动化
 

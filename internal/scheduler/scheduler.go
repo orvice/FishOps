@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/orvice/FishOps/internal/archive"
 	"github.com/orvice/FishOps/internal/metric"
 	"github.com/orvice/FishOps/internal/probe"
 	"github.com/orvice/FishOps/internal/store"
@@ -31,10 +30,9 @@ const (
 
 // Scheduler drives periodic execution of monitors.
 type Scheduler struct {
-	store    store.Store
-	archiver archive.Archiver
-	alerter  Alerter
-	logger   *slog.Logger
+	store   store.Store
+	alerter Alerter
+	logger  *slog.Logger
 
 	mu       sync.Mutex
 	lastRun  map[string]time.Time
@@ -43,17 +41,10 @@ type Scheduler struct {
 	wg       sync.WaitGroup
 }
 
-// New builds a Scheduler backed by the given store. An optional archiver
-// receives a copy of every persisted result; when omitted, results are not
-// archived.
-func New(st store.Store, archiver ...archive.Archiver) *Scheduler {
-	var arch archive.Archiver = archive.Noop{}
-	if len(archiver) > 0 && archiver[0] != nil {
-		arch = archiver[0]
-	}
+// New builds a Scheduler backed by the given store.
+func New(st store.Store) *Scheduler {
 	return &Scheduler{
 		store:    st,
-		archiver: arch,
 		lastRun:  make(map[string]time.Time),
 		inFlight: make(map[string]bool),
 		sem:      make(chan struct{}, maxConcurrentProbes),
@@ -153,7 +144,6 @@ func (s *Scheduler) dispatch(ctx context.Context, m store.Monitor) {
 			s.logger.Error("failed to save check result", "monitor_id", m.ID, "error", err.Error())
 			return
 		}
-		s.archiver.Enqueue(result)
 		if prevStatus != "" && prevStatus != result.Status {
 			metric.StatusChangesTotal.WithLabelValues(m.Kind, prevStatus, result.Status).Inc()
 			s.logger.Info("monitor status changed",

@@ -27,7 +27,7 @@
 | `certificate_operations` | 无 PEM | 否（不含 lease/TXT 细节） |
 | `certificate_access_tokens` | `token_hash` 仅 hash | 否（创建时一次性 secret） |
 
-**MongoDB 与备份包含上述全部 Secret 明文。** 部署方必须限制数据库与备份访问；**这些 Secret 不进入 S3 archive**（S3 仍仅归档 `monitor_results`）。`account_uri` 本身不是凭据，但属于内部 ACME account 标识，仅用于 Issue / Renew / Revoke 的 JWS `kid`，同样不进入 API 或日志。
+**MongoDB 与备份包含上述全部 Secret 明文。** 部署方必须限制数据库与备份访问；**这些 Secret 不进入 S3 archive**（S3 只归档 `monitor_results` 与 `audit_logs`，两者都不含这些 Secret）。`account_uri` 本身不是凭据，但属于内部 ACME account 标识，仅用于 Issue / Renew / Revoke 的 JWS `kid`，同样不进入 API 或日志。
 
 ## 外部依赖
 
