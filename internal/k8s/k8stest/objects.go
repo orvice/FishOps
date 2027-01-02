@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -102,6 +103,10 @@ func FilterList(r *http.Request, body string) string {
 	return string(filtered)
 }
 
+// creating makes checking for a name and taking it one step, as it is on a real API
+// server. Otherwise two concurrent creates of one name could both succeed.
+var creating sync.Mutex
+
 // ServeCreate answers a POST. It stores the object under its own path unless the
 // request is a dry run or the name is taken.
 func ServeCreate(w http.ResponseWriter, r *http.Request, exists func(path string) bool, store func(path string, object any)) {
@@ -119,6 +124,8 @@ func ServeCreate(w http.ResponseWriter, r *http.Request, exists func(path string
 		meta.SetName(meta.GetGenerateName() + "x7k2p")
 	}
 	path := r.URL.Path + "/" + meta.GetName()
+	creating.Lock()
+	defer creating.Unlock()
 	if exists(path) {
 		WriteStatus(w, http.StatusConflict, metav1.StatusReasonAlreadyExists)
 		return
